@@ -44,15 +44,15 @@ class AvailBot(commands.Bot):
 
         return build_board_view(state, now)
 
-    async def get_channel_obj(self):
-        channel_id = self.store.get_settings().channel_id
+    async def get_channel_obj(self, channel_id: int | None):
         if channel_id is None:
             return None
         return self.get_channel(channel_id) or await self.fetch_channel(channel_id)
 
     async def post_board(self, state: DayState, now: datetime) -> None:
         """Post a fresh board silently (no mentions) and record its message id on state."""
-        channel = await self.get_channel_obj()
+        channel_id = self.store.get_settings().channel_id
+        channel = await self.get_channel_obj(channel_id)
         if channel is None:
             raise RuntimeError("No channel configured.")
         msg = await channel.send(
@@ -62,12 +62,13 @@ class AvailBot(commands.Bot):
             allowed_mentions=NO_MENTIONS,
         )
         state.board_message_id = msg.id
+        state.channel_id = channel_id
 
     async def edit_board(self, state: DayState, now: datetime) -> None:
         if state.board_message_id is None:
             return
         try:
-            channel = await self.get_channel_obj()
+            channel = await self.get_channel_obj(state.channel_id)
             if channel is None:
                 return
             await channel.get_partial_message(state.board_message_id).edit(
@@ -78,11 +79,11 @@ class AvailBot(commands.Bot):
         except discord.HTTPException:
             log.exception("Failed to edit board message")
 
-    async def delete_message(self, message_id: int | None) -> None:
+    async def delete_message(self, channel_id: int | None, message_id: int | None) -> None:
         if message_id is None:
             return
         try:
-            channel = await self.get_channel_obj()
+            channel = await self.get_channel_obj(channel_id)
             if channel is not None:
                 await channel.get_partial_message(message_id).delete()
         except (discord.NotFound, discord.Forbidden):
@@ -95,7 +96,7 @@ class AvailBot(commands.Bot):
         if state.announce_message_id is None:
             return
         try:
-            channel = await self.get_channel_obj()
+            channel = await self.get_channel_obj(state.channel_id)
             if channel is None:
                 return
             await channel.get_partial_message(state.announce_message_id).edit(
@@ -104,9 +105,9 @@ class AvailBot(commands.Bot):
         except discord.HTTPException:
             log.exception("Failed to edit announcement")
 
-    async def _send(self, content: str, users: list[int]) -> int | None:
+    async def _send(self, state: DayState, content: str, users: list[int]) -> int | None:
         try:
-            channel = await self.get_channel_obj()
+            channel = await self.get_channel_obj(state.channel_id)
             if channel is None:
                 return None
             msg = await channel.send(content, allowed_mentions=only_users(users))
@@ -121,14 +122,15 @@ class AvailBot(commands.Bot):
     async def carry_out(self, state: DayState, actions: list) -> None:
         for action in actions:
             if isinstance(action, (Announce, MoveUp)):
-                if isinstance(action, MoveUp):
-                    await self._edit_announcement(state, MOVED_UP_TEXT)
-                state.announce_message_id = await self._send(
-                    action_text(state, action), action.users
-                )
-                self.store.save_day(state)
+                old_id = state.announce_message_id
+                new_id = await self._send(state, action_text(state, action), action.users)
+                if new_id is not None:
+                    if isinstance(action, MoveUp) and old_id is not None:
+                        await self._edit_announcement(state, MOVED_UP_TEXT)
+                    state.announce_message_id = new_id
+                    self.store.save_day(state)
             elif isinstance(action, Refill):
-                await self._send(action_text(state, action), action.users)
+                await self._send(state, action_text(state, action), action.users)
                 await self._edit_announcement(
                     state,
                     self._announcement_base(state) + "\n" + announcement_status(state, action),
@@ -145,25 +147,33 @@ class AvailBot(commands.Bot):
         interaction: discord.Interaction,
         mutate: Callable[[DayState, datetime], str | None],
     ) -> None:
-        async with self.lock:
-            now = self.now()
-            state = self.store.load_day(day_for(now), self.tz)
-            message_id = interaction.message.id if interaction.message else None
-            if state is None or state.board_message_id != message_id:
-                label = self.store.get_settings().post_time.strftime("%H:%M")
-                await interaction.response.send_message(
-                    f"This board has closed — a new one posts at {label}.", ephemeral=True
-                )
-                return
-            reply = mutate(state, now)
-            actions = decide(state, now)
-            self.store.save_day(state)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            async with self.lock:
+                now = self.now()
+                state = self.store.load_day(day_for(now), self.tz)
+                message_id = interaction.message.id if interaction.message else None
+                if state is None or state.board_message_id != message_id:
+                    label = self.store.get_settings().post_time.strftime("%H:%M")
+                    await interaction.followup.send(
+                        f"This board has closed — a new one posts at {label}.", ephemeral=True
+                    )
+                    return
+                reply = mutate(state, now)
+                actions = decide(state, now)
+                self.store.save_day(state)
+                try:
+                    await interaction.followup.send(reply or "Done.", ephemeral=True)
+                except discord.HTTPException:
+                    log.exception("Failed to send ephemeral reply")
+                await self.edit_board(state, now)
+                await self.carry_out(state, actions)
+        except Exception:
+            log.exception("Button handling failed")
             try:
-                await interaction.response.send_message(reply or "Done.", ephemeral=True)
+                await interaction.followup.send("Something went wrong — try again.", ephemeral=True)
             except discord.HTTPException:
-                log.exception("Failed to send ephemeral reply")
-            await self.edit_board(state, now)
-            await self.carry_out(state, actions)
+                log.exception("Failed to send error reply")
 
     # ---- lifecycle --------------------------------------------------------
     async def setup_hook(self) -> None:

@@ -19,6 +19,7 @@ class DayState:
     roster: list[int] = field(default_factory=list)
     board_message_id: int | None = None
     announce_message_id: int | None = None
+    channel_id: int | None = None
 
 
 @dataclass

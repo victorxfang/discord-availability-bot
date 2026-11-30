@@ -43,7 +43,7 @@ async def run_tick(bot) -> None:
         if settings.channel_id is not None and post_due(now, settings, posted_day):
             yesterday = bot.store.load_day(today - timedelta(days=1), bot.tz)
             if yesterday is not None:
-                await bot.delete_message(yesterday.board_message_id)
+                await bot.delete_message(yesterday.channel_id, yesterday.board_message_id)
             state = state or new_day_state(today, settings, bot.tz)
             try:
                 await bot.post_board(state, now)

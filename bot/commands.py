@@ -30,7 +30,7 @@ class AvailGroup(app_commands.Group):
     @app_commands.command(name="channel", description="Channel for the daily post")
     async def channel(self, interaction: discord.Interaction, channel: discord.TextChannel):
         self._save(channel_id=channel.id)
-        await interaction.response.send_message(SAVED_NOW, ephemeral=True)
+        await interaction.response.send_message(SAVED, ephemeral=True)
 
     @app_commands.command(name="times", description="Time slots, e.g. 19:30 20:00 21:00")
     async def times(self, interaction: discord.Interaction, times: str):
@@ -71,7 +71,7 @@ class AvailGroup(app_commands.Group):
             now = bot.now()
             day = day_for(now)
             state = bot.store.load_day(day, bot.tz) or new_day_state(day, settings, bot.tz)
-            await bot.delete_message(state.board_message_id)
+            await bot.delete_message(state.channel_id, state.board_message_id)
             state.board_message_id = None
             try:
                 await bot.post_board(state, now)

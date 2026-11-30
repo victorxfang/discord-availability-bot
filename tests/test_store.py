@@ -40,6 +40,7 @@ def test_day_round_trip_preserves_order_and_announcement(tmp_path):
         roster=[3, 1, 2],
         board_message_id=111111111111111111,
         announce_message_id=222222222222222222,
+        channel_id=333333333333333333,
     )
     s = Store(p)
     s.save_day(st)

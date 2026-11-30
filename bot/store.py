@@ -11,7 +11,7 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS day(
     day TEXT PRIMARY KEY, slots TEXT, size INT, announced TEXT,
-    roster TEXT, out TEXT, board_msg INT, announce_msg INT);
+    roster TEXT, out TEXT, board_msg INT, announce_msg INT, channel INT);
 CREATE TABLE IF NOT EXISTS signup(
     day TEXT, slot TEXT, user INT, seq INT, PRIMARY KEY(day, slot, user));
 """
@@ -76,12 +76,12 @@ class Store:
     def load_day(self, day: date, tz) -> DayState | None:
         key = day.isoformat()
         row = self._conn.execute(
-            "SELECT slots, size, announced, roster, out, board_msg, announce_msg "
+            "SELECT slots, size, announced, roster, out, board_msg, announce_msg, channel "
             "FROM day WHERE day = ?", (key,)
         ).fetchone()
         if row is None:
             return None
-        slots, size, announced, roster, out, board, ann = row
+        slots, size, announced, roster, out, board, ann, channel = row
         signups: dict[time, list[int]] = {}
         for slot, user in self._conn.execute(
             "SELECT slot, user FROM signup WHERE day = ? ORDER BY seq", (key,)
@@ -98,6 +98,7 @@ class Store:
             roster=json.loads(roster),
             board_message_id=board,
             announce_message_id=ann,
+            channel_id=channel,
         )
 
     def save_day(self, st: DayState) -> None:
@@ -105,7 +106,7 @@ class Store:
         with self._conn:
             self._conn.execute(
                 "INSERT OR REPLACE INTO day(day, slots, size, announced, roster, out, "
-                "board_msg, announce_msg) VALUES (?,?,?,?,?,?,?,?)",
+                "board_msg, announce_msg, channel) VALUES (?,?,?,?,?,?,?,?,?)",
                 (
                     key,
                     json.dumps([_t(x) for x in st.slots]),
@@ -115,6 +116,7 @@ class Store:
                     json.dumps(st.out),
                     st.board_message_id,
                     st.announce_message_id,
+                    st.channel_id,
                 ),
             )
             self._conn.execute("DELETE FROM signup WHERE day = ?", (key,))

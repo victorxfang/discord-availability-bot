@@ -29,7 +29,7 @@ def main() -> int:
         return 1
     from bot.app import make_bot
 
-    logging.basicConfig(level=logging.INFO)
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout)
     make_bot().run(token, log_handler=None)
     return 0
 
