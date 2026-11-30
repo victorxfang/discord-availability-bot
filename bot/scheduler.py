@@ -1,6 +1,5 @@
 """Once-a-minute tick: daily post, lock refresh, a decide() safety net and retry of lost pings."""
 import logging
-from datetime import timedelta
 
 import discord
 from discord.ext import tasks
@@ -41,16 +40,12 @@ async def run_tick(bot) -> None:
 
         posted_day = today if state is not None and state.board_message_id is not None else None
         if settings.channel_id is not None and post_due(now, settings, posted_day):
-            yesterday = bot.store.load_day(today - timedelta(days=1), bot.tz)
-            if yesterday is not None:
-                await bot.delete_message(yesterday.channel_id, yesterday.board_message_id)
             state = state or new_day_state(today, settings, bot.tz)
             try:
-                await bot.post_board(state, now)
+                await bot.post_daily(state, now)
             except discord.HTTPException:
                 log.exception("Daily post failed")
                 return
-            bot.store.save_day(state)
             bot.open_slots_seen = _open_set(state, now)
             return
 

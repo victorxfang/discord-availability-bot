@@ -67,19 +67,21 @@ class AvailGroup(app_commands.Group):
             )
             return
         await interaction.response.defer(ephemeral=True)
-        async with bot.lock:
-            now = bot.now()
-            day = day_for(now)
-            state = bot.store.load_day(day, bot.tz) or new_day_state(day, settings, bot.tz)
-            await bot.delete_message(state.channel_id, state.board_message_id)
-            state.board_message_id = None
-            try:
-                await bot.post_board(state, now)
-            except discord.HTTPException:
-                log.exception("post-now failed")
-                await interaction.followup.send(
-                    "Couldn't post the board — check my permissions.", ephemeral=True
-                )
-                return
-            bot.store.save_day(state)
-        await interaction.followup.send("Posted.", ephemeral=True)
+        try:
+            async with bot.lock:
+                now = bot.now()
+                day = day_for(now)
+                state = bot.store.load_day(day, bot.tz) or new_day_state(day, settings, bot.tz)
+                try:
+                    await bot.post_daily(state, now)
+                    reply = "Posted."
+                except discord.HTTPException:
+                    log.exception("post-now failed")
+                    reply = "Couldn't post the board — check my permissions."
+        except Exception:
+            log.exception("post-now failed")
+            reply = "Something went wrong — try again."
+        try:
+            await interaction.followup.send(reply, ephemeral=True)
+        except discord.HTTPException:
+            log.exception("Failed to send post-now reply")

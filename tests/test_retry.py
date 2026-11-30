@@ -196,3 +196,43 @@ def test_refill_while_announcement_unsent_pings_each_user_once(tmp_path):
         assert len(ch.sent) == 1
 
     run(tmp_path, state, [tick, quiet_tick])
+
+
+# ---- daily post: old boards are cleaned up ---------------------------------
+def old_day(day, board_id, channel_id=1):
+    return DayState(day=day, slots=[T2000], size=5, tz=TZ,
+                    board_message_id=board_id, channel_id=channel_id)
+
+
+def test_post_daily_deletes_last_two_days_and_todays_old_board(tmp_path):
+    today = base_state()  # board 500 already posted today (post-now again)
+
+    async def step(bot, ch):
+        bot.store.save_day(old_day(date(2026, 11, 29), 429))
+        bot.store.save_day(old_day(date(2026, 11, 28), 428))
+        bot.store.save_day(old_day(date(2026, 11, 27), 427))
+        state = bot.store.load_day(DAY, TZ)
+        await bot.post_daily(state, NOW)
+        assert sorted(ch.deleted) == [428, 429, 500]
+        assert len(ch.sent) == 1 and ch.sent[0][1]["silent"] is True
+        assert ch.sent[0][1]["allowed_mentions"].users is False
+        st = bot.store.load_day(DAY, TZ)
+        assert st.board_message_id == 1001 and st.channel_id == 1
+        assert bot.store.load_day(date(2026, 11, 29), TZ).board_message_id is None
+        # a second post does not try to delete the old days again
+        await bot.post_daily(st, NOW)
+        assert sorted(ch.deleted) == [428, 429, 500, 1001]
+
+    run(tmp_path, today, [step])
+
+
+def test_tick_daily_post_cleans_up_after_offline_day(tmp_path):
+    # the bot was offline on the 29th; the 28th's board is still up
+    async def step(bot, ch):
+        bot.store.save_day(old_day(date(2026, 11, 29), None))
+        await run_tick(bot)
+        assert ch.deleted == [428]
+        assert len(ch.sent) == 1
+        assert bot.store.load_day(DAY, TZ).board_message_id == 1001
+
+    run(tmp_path, old_day(date(2026, 11, 28), 428), [step])

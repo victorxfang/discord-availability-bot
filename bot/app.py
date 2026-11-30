@@ -2,14 +2,14 @@
 import asyncio
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable
 from zoneinfo import ZoneInfo
 
 import discord
 from discord.ext import commands
 
-from bot.clock import day_for
+from bot.clock import day_for, next_post_at
 from bot.logic import (
     Announce, DayState, MoveUp, Refill, Restored, Short, announcement_pending, decide,
     pending_sends,
@@ -66,6 +66,24 @@ class AvailBot(commands.Bot):
         )
         state.board_message_id = msg.id
         state.channel_id = channel_id
+
+    async def post_daily(self, state: DayState, now: datetime) -> None:
+        """Replace old boards with a fresh one for `state` and save it.
+
+        Deletes the boards of the two previous days (covers a day the bot was offline), each
+        in its own channel, and any earlier board for this same day. Raises
+        discord.HTTPException if the new board can't be posted.
+        """
+        for back in (1, 2):
+            old = self.store.load_day(state.day - timedelta(days=back), self.tz)
+            if old is not None and old.board_message_id is not None:
+                await self.delete_message(old.channel_id, old.board_message_id)
+                old.board_message_id = None
+                self.store.save_day(old)
+        await self.delete_message(state.channel_id, state.board_message_id)
+        state.board_message_id = None
+        await self.post_board(state, now)
+        self.store.save_day(state)
 
     async def edit_board(self, state: DayState, now: datetime) -> None:
         if state.board_message_id is None:
@@ -173,6 +191,12 @@ class AvailBot(commands.Bot):
                 await self._deliver_refill(state, action)
 
     # ---- state changes ----------------------------------------------------
+    def _closed_text(self, state: DayState | None, now: datetime) -> str:
+        if state is not None and state.board_message_id is not None:
+            return "This board has closed — use the latest board in the channel."
+        when = next_post_at(now, self.store.get_settings())
+        return f"This board has closed — a new one posts at <t:{int(when.timestamp())}:t>."
+
     async def apply(
         self,
         interaction: discord.Interaction,
@@ -185,10 +209,7 @@ class AvailBot(commands.Bot):
                 state = self.store.load_day(day_for(now), self.tz)
                 message_id = interaction.message.id if interaction.message else None
                 if state is None or state.board_message_id != message_id:
-                    label = self.store.get_settings().post_time.strftime("%H:%M")
-                    await interaction.followup.send(
-                        f"This board has closed — a new one posts at {label}.", ephemeral=True
-                    )
+                    await interaction.followup.send(self._closed_text(state, now), ephemeral=True)
                     return
                 reply = mutate(state, now)
                 actions = decide(state, now)

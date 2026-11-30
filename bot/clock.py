@@ -23,3 +23,12 @@ def post_due(now: datetime, settings: Settings, posted_day: date | None) -> bool
 def new_day_state(day: date, settings: Settings, tz: ZoneInfo) -> DayState:
     """Fresh state for `day`, snapshotting slots and size from settings."""
     return DayState(day=day, slots=list(settings.slots), size=settings.size, tz=tz)
+
+
+def next_post_at(now: datetime, settings: Settings) -> datetime:
+    """When the next daily board posts: today's post time, or tomorrow's if it has passed."""
+    at = max(settings.post_time, NEXT_DAY_BEFORE)
+    when = datetime.combine(now.date(), at, tzinfo=now.tzinfo)
+    if when <= now:
+        when = datetime.combine(now.date() + timedelta(days=1), at, tzinfo=now.tzinfo)
+    return when

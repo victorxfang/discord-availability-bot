@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
-from bot.clock import day_for, new_day_state, post_due
+from bot.clock import day_for, new_day_state, next_post_at, post_due
 from bot.store import Settings
 
 TZ = ZoneInfo("America/Toronto")
@@ -39,3 +39,16 @@ def test_settings_change_applies_next_day():
     assert old.slots == [time(19, 30), time(20, 0)] and old.size == 5
     new = new_day_state(date(2026, 12, 1), s, TZ)
     assert new.slots == [time(21, 0)] and new.size == 3
+
+
+def test_next_post_at_today_or_tomorrow():
+    s = Settings(post_time=time(12, 0))
+    assert next_post_at(dt(30, 9), s) == dt(30, 12)
+    assert next_post_at(dt(30, 12), s) == datetime(2026, 12, 1, 12, 0, tzinfo=TZ)
+    assert next_post_at(dt(30, 15), s) == datetime(2026, 12, 1, 12, 0, tzinfo=TZ)
+
+
+def test_next_post_at_never_before_day_start():
+    s = Settings(post_time=time(1, 0))
+    assert next_post_at(dt(30, 2), s) == dt(30, 4)
+    assert next_post_at(dt(30, 5), s) == datetime(2026, 12, 1, 4, 0, tzinfo=TZ)
