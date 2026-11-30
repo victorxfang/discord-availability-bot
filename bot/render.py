@@ -61,7 +61,7 @@ def button_specs(state: DayState, now) -> list[tuple[str, str, str, bool]]:
     for slot in state.slots:
         full = len(state.signups.get(slot, [])) >= state.size
         specs.append((
-            f"avail:{slot.strftime('%H:%M')}",
+            f"avail:slot:{slot.strftime('%H%M')}",
             _label(slot),
             "green" if full else "grey",
             not is_open(state, slot, now),

@@ -56,6 +56,9 @@ def test_overfull_bar_stays_size(state):
 def test_full_slot_button_green_and_started_disabled(state):
     state.signups[T2000] = [1, 2, 3, 4, 5]
     specs = button_specs(state, at(19, 45))
+    assert [x[0] for x in specs] == [
+        "avail:slot:1930", "avail:slot:2000", "avail:slot:2100", "avail:any", "avail:out",
+    ]
     assert specs[0][1] == "7:30 PM" and specs[0][3] is True and specs[0][2] == "grey"
     assert specs[1] == (specs[1][0], "8:00 PM", "green", False)
     assert specs[2][1] == "9:00 PM" and specs[2][2] == "grey" and specs[2][3] is False
