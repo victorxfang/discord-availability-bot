@@ -94,3 +94,28 @@ def test_select_specs_open_only(grid_state):
 
 def test_select_specs_none_open(grid_state):
     assert select_specs(grid_state, at(21, 5)) == []
+
+
+def test_short_roster_after_announce_says_need_more(grid_state):
+    for u in range(1, 6):
+        set_from(grid_state, u, time(20, 0), at(12))
+    decide(grid_state, at(12))
+    grid_state.signups[time(20, 0)].remove(5)
+    d = board_embed_data(grid_state, at(12))["description"]
+    assert "⭐ Game on at" in d and "need 1 more" in d
+
+
+def test_after_midnight_start_sorts_last():
+    st = DayState(day=date(2026, 11, 30), slots=[time(0, 30), T2000, T2100], size=5, tz=TZ)
+    set_from(st, 1, T2000, at(12))
+    set_from(st, 2, time(0, 30), at(12))
+    assert [v for v, _ in select_specs(st, at(12))] == ["2000", "2100", "0030"]
+    lines = board_embed_data(st, at(12))["description"].splitlines()
+    free = lines[lines.index("Free from") + 1:]
+    assert free[0].startswith(ts(st, T2000)) and free[-1] == f"{ts(st, time(0, 30))}  <@2>"
+
+
+def test_title_and_date_header(grid_state):
+    data = board_embed_data(grid_state, at(12))
+    assert data["title"] == "🎮 Can we play today?"
+    assert data["description"].splitlines()[0] == "Mon, Nov 30"

@@ -85,13 +85,14 @@ class AvailBot(commands.Bot):
         await self.post_board(state, now)
         self.store.save_day(state)
 
-    async def edit_board(self, state: DayState, now: datetime) -> None:
+    async def edit_board(self, state: DayState, now: datetime) -> bool:
+        """Edit the board message; True when the edit went through."""
         if state.board_message_id is None:
-            return
+            return False
         try:
             channel = await self.get_channel_obj(state.channel_id)
             if channel is None:
-                return
+                return False
             await channel.get_partial_message(state.board_message_id).edit(
                 embed=discord.Embed.from_dict(board_embed_data(state, now)),
                 view=self.board_view(state, now),
@@ -99,6 +100,8 @@ class AvailBot(commands.Bot):
             )
         except discord.HTTPException:
             log.exception("Failed to edit board message")
+            return False
+        return True
 
     async def delete_message(self, channel_id: int | None, message_id: int | None) -> None:
         if message_id is None:
@@ -221,7 +224,7 @@ class AvailBot(commands.Bot):
                 await self.edit_board(state, now)
                 await self.carry_out(state, actions)
         except Exception:
-            log.exception("Button handling failed")
+            log.exception("Board interaction failed")
             try:
                 await interaction.followup.send("Something went wrong — try again.", ephemeral=True)
             except discord.HTTPException:

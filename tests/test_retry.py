@@ -26,6 +26,8 @@ class FakeMessage:
         self.channel, self.id = channel, id
 
     async def edit(self, **kw):
+        if getattr(self.channel, "fail_edit", False):
+            raise discord.HTTPException(_Resp(), "boom")
         self.channel.edits.append((self.id, kw))
 
     async def delete(self):
@@ -270,3 +272,23 @@ def test_old_day_is_upgraded_once_to_free_from(tmp_path):
         assert len(ch.edits) == 1
 
     run(tmp_path, state, [upgrade_tick, quiet_tick])
+
+
+def test_failed_upgrade_edit_is_retried_next_tick(tmp_path):
+    state = base_state(signups={T2000: [2]})
+
+    async def failing_tick(bot, ch):
+        ch.fail_edit = True
+        await run_tick(bot)
+        ch.fail_edit = False
+        assert ch.edits == []
+
+    async def retry_tick(bot, ch):
+        await run_tick(bot)
+        assert len(ch.edits) == 1
+
+    async def quiet_tick(bot, ch):
+        await run_tick(bot)
+        assert len(ch.edits) == 1
+
+    run(tmp_path, state, [failing_tick, retry_tick, quiet_tick])

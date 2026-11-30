@@ -33,6 +33,8 @@ def _summary(state: DayState, now) -> str:
         backups = users[state.size:]
         if backups:
             line += f" · {'Backups' if len(backups) > 1 else 'Backup'}: {_mentions(backups, ', ')}"
+        if len(users) < state.size:
+            line += f" · need {state.size - len(users)} more"
         return line
     if not any(state.signups.get(s) for s in state.slots):
         return "Nobody's picked a time yet."

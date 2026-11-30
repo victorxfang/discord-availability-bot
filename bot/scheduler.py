@@ -55,14 +55,14 @@ async def run_tick(bot) -> None:
         if not is_grid(state.slots):
             upgrade_day(state, settings.slots)
             bot.store.save_day(state)
-            await bot.edit_board(state, now)
-            bot.open_slots_seen = _open_set(state, now)
+            if await bot.edit_board(state, now):
+                bot.open_slots_seen = _open_set(state, now)
             log.info("Upgraded today's board to free-from")
 
         open_now = _open_set(state, now)
         if open_now != bot.open_slots_seen:
-            bot.open_slots_seen = open_now
-            await bot.edit_board(state, now)
+            if await bot.edit_board(state, now):
+                bot.open_slots_seen = open_now
 
         actions = decide(state, now)
         if actions:
