@@ -2,6 +2,7 @@ services:
   bot:
     build: .
     restart: unless-stopped
+    init: true
     env_file: .env
     environment:
       - TZ=America/Toronto
@@ -9,3 +10,8 @@ services:
       - DB_PATH=/app/data/avail.db
     volumes:
       - ./data:/app/data
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
