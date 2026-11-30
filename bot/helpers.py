@@ -12,7 +12,6 @@ STYLE_NAMES = {
 }
 
 _HHMM = re.compile(r"^(\d{1,2}):(\d{2})$")
-_SLOT_ID = re.compile(r"^avail:slot:(\d{2})(\d{2})$")
 
 
 def parse_hhmm(text: str) -> time:
@@ -22,22 +21,26 @@ def parse_hhmm(text: str) -> time:
     return time(int(m.group(1)), int(m.group(2)))
 
 
-def parse_times(text: str) -> list[time]:
-    parts = text.replace(",", " ").split()
-    if not 1 <= len(parts) <= 5:
-        raise ValueError("Give 1-5 times in HH:MM, e.g. 19:30 20:00 21:00.")
-    times = [parse_hhmm(p) for p in parts]
-    if len(set(times)) != len(times):
-        raise ValueError("Duplicate times — each time can only appear once.")
-    return sorted(times, key=lambda t: (t < NEXT_DAY_BEFORE, t))
+def _bot_day_minutes(t: time) -> int:
+    return (24 * 60 if t < NEXT_DAY_BEFORE else 0) + t.hour * 60 + t.minute
 
 
-def parse_custom_id(custom_id: str) -> tuple[str, time | None]:
-    if custom_id == "avail:any":
-        return ("any", None)
+def parse_window(start: str, end: str) -> list[time]:
+    """Half-hour starts from `start` up to the last step <= `end`, in bot-day order."""
+    first, last = parse_hhmm(start), parse_hhmm(end)
+    if first < NEXT_DAY_BEFORE:
+        raise ValueError("The first start must be 04:00 or later.")
+    starts = range(_bot_day_minutes(first), _bot_day_minutes(last) + 1, 30)
+    if len(starts) < 2:
+        raise ValueError("The end must be at least 30 minutes after the start.")
+    if len(starts) > 25:
+        raise ValueError("That's too long a window, at most 25 half-hour starts (12 hours).")
+    return [time((m // 60) % 24, m % 60) for m in starts]
+
+
+def parse_custom_id(custom_id: str) -> tuple[str, None]:
+    if custom_id == "avail:from":
+        return ("from", None)
     if custom_id == "avail:out":
         return ("out", None)
-    m = _SLOT_ID.match(custom_id)
-    if m and int(m.group(1)) <= 23 and int(m.group(2)) <= 59:
-        return ("slot", time(int(m.group(1)), int(m.group(2))))
     raise ValueError(f"Unknown custom_id: {custom_id}")

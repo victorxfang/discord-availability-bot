@@ -33,14 +33,15 @@ def _p(text: str) -> time:
     return time.fromisoformat(text)
 
 
-def _default_slots() -> list[time]:
-    return [time(19, 30), time(20, 0), time(21, 0)]
+def default_grid() -> list[time]:
+    """18:00 to 01:00 every 30 minutes (15 starts)."""
+    return [time((m // 60) % 24, m % 60) for m in range(18 * 60, 25 * 60 + 1, 30)]
 
 
 @dataclass
 class Settings:
     channel_id: int | None = None
-    slots: list[time] = field(default_factory=_default_slots)
+    slots: list[time] = field(default_factory=default_grid)
     post_time: time = time(12, 0)
     size: int = 5
 
@@ -75,8 +76,9 @@ class Store:
         s = Settings()
         if rows.get("channel_id"):
             s.channel_id = int(rows["channel_id"])
-        if "slots" in rows:
-            s.slots = [_p(x) for x in json.loads(rows["slots"])]
+        # The grid lives under "starts"; an old fixed-times "slots" row is ignored.
+        if "starts" in rows:
+            s.slots = [_p(x) for x in json.loads(rows["starts"])]
         if "post_time" in rows:
             s.post_time = _p(rows["post_time"])
         if "size" in rows:
@@ -86,7 +88,7 @@ class Store:
     def save_settings(self, s: Settings) -> None:
         items = {
             "channel_id": "" if s.channel_id is None else str(s.channel_id),
-            "slots": json.dumps([_t(x) for x in s.slots]),
+            "starts": json.dumps([_t(x) for x in s.slots]),
             "post_time": _t(s.post_time),
             "size": str(s.size),
         }

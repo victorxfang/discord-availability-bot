@@ -3,7 +3,8 @@ from datetime import date, time
 from zoneinfo import ZoneInfo
 
 from bot.logic import DayState
-from bot.store import Settings, Store
+from bot.helpers import parse_window
+from bot.store import Settings, Store, default_grid
 
 TZ = ZoneInfo("Europe/Madrid")
 
@@ -12,7 +13,7 @@ def test_settings_defaults(tmp_path):
     s = Store(str(tmp_path / "a.db"))
     assert s.get_settings() == Settings(
         channel_id=None,
-        slots=[time(19, 30), time(20, 0), time(21, 0)],
+        slots=default_grid(),
         post_time=time(12, 0),
         size=5,
     )
@@ -87,3 +88,15 @@ def test_old_database_is_migrated(tmp_path):
     assert got.pending_refill == []
     s.save_day(got)
     assert s.load_day(date(2026, 11, 30), TZ) == got
+
+
+def test_old_slots_setting_ignored(tmp_path):
+    s = Store(str(tmp_path / "a.db"))
+    s._conn.execute("INSERT INTO settings(k, v) VALUES ('slots', '[\"19:30\", \"20:00\", \"21:00\"]')"); s._conn.commit()
+    assert s.get_settings().slots == default_grid()
+
+
+def test_window_round_trip(tmp_path):
+    s = Store(str(tmp_path / "a.db")); st = s.get_settings(); st.slots = parse_window("19:00", "22:00")
+    s.save_settings(st)
+    assert s.get_settings().slots == parse_window("19:00", "22:00")

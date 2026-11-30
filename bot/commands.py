@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 
 from bot.clock import day_for, new_day_state
-from bot.helpers import parse_hhmm, parse_times
+from bot.helpers import parse_hhmm, parse_window
 
 log = logging.getLogger("bot")
 
@@ -32,10 +32,10 @@ class AvailGroup(app_commands.Group):
         self._save(channel_id=channel.id)
         await interaction.response.send_message(SAVED, ephemeral=True)
 
-    @app_commands.command(name="times", description="Time slots, e.g. 19:30 20:00 21:00")
-    async def times(self, interaction: discord.Interaction, times: str):
+    @app_commands.command(name="window", description="Dropdown times, e.g. 18:00 01:00")
+    async def window(self, interaction: discord.Interaction, start: str, end: str):
         try:
-            slots = parse_times(times)
+            slots = parse_window(start, end)
         except ValueError as e:
             await interaction.response.send_message(str(e), ephemeral=True)
             return

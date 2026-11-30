@@ -2,44 +2,36 @@ from datetime import time
 
 import pytest
 
-from bot.helpers import STYLE_NAMES, parse_custom_id, parse_times
+from bot.helpers import STYLE_NAMES, parse_custom_id, parse_window
 
 
-def test_parse_times_valid_and_sorted():
-    assert parse_times("21:00 19:30 20:00") == [time(19, 30), time(20, 0), time(21, 0)]
+def test_parse_window_default():
+    w = parse_window("18:00", "01:00")
+    assert len(w) == 15 and w[0] == time(18, 0) and w[-1] == time(1, 0)
 
 
-def test_parse_times_accepts_commas_and_single():
-    assert parse_times("19:30, 20:00") == [time(19, 30), time(20, 0)]
-    assert parse_times("9:05") == [time(9, 5)]
+def test_parse_window_after_midnight():
+    assert parse_window("23:00", "00:30") == [time(23, 0), time(23, 30), time(0, 0), time(0, 30)]
 
 
-def test_parse_times_duplicate():
-    with pytest.raises(ValueError, match="(?i)duplicate"):
-        parse_times("19:30 19:30")
+def test_parse_window_rounds_end_down():
+    assert parse_window("19:00", "20:15")[-1] == time(20, 0)
 
 
-@pytest.mark.parametrize("bad", ["7pm", "25:00", "19:60", "19:30 foo", "19-30"])
-def test_parse_times_bad_format(bad):
-    with pytest.raises(ValueError, match="HH:MM"):
-        parse_times(bad)
+@pytest.mark.parametrize("a,b", [("20:00", "20:00"), ("03:00", "05:00"), ("21:00", "19:00"), ("04:00", "03:59"), ("bad", "20:00")])
+def test_parse_window_rejects(a, b):
+    with pytest.raises(ValueError):
+        parse_window(a, b)
 
 
-def test_parse_times_count_limits():
-    with pytest.raises(ValueError, match="1-5"):
-        parse_times("")
-    with pytest.raises(ValueError, match="1-5"):
-        parse_times("10:00 11:00 12:00 13:00 14:00 15:00")
-
-
-def test_parse_custom_id():
-    assert parse_custom_id("avail:slot:1930") == ("slot", time(19, 30))
-    assert parse_custom_id("avail:slot:0000") == ("slot", time(0, 0))
-    assert parse_custom_id("avail:any") == ("any", None)
+def test_parse_custom_id_from_and_out():
+    assert parse_custom_id("avail:from") == ("from", None)
     assert parse_custom_id("avail:out") == ("out", None)
+    with pytest.raises(ValueError):
+        parse_custom_id("avail:slot:2000")
 
 
-@pytest.mark.parametrize("bad", ["avail:slot:2560", "avail:slot:19", "foo", "avail:x"])
+@pytest.mark.parametrize("bad", ["avail:slot:2560", "avail:any", "foo", "avail:x"])
 def test_parse_custom_id_invalid(bad):
     with pytest.raises(ValueError):
         parse_custom_id(bad)
@@ -49,8 +41,3 @@ def test_style_names():
     assert STYLE_NAMES == {
         "green": "success", "grey": "secondary", "blurple": "primary", "red": "danger",
     }
-
-
-def test_parse_times_orders_after_midnight_last():
-    assert parse_times("21:00 00:30") == [time(21, 0), time(0, 30)]
-    assert parse_times("03:59 04:00 23:00") == [time(4, 0), time(23, 0), time(3, 59)]
