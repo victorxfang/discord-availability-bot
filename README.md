@@ -1,0 +1,59 @@
+# Availability bot
+
+A Discord bot that posts a daily availability board with buttons. Design: `docs/design.md`.
+
+## 1. Create the Discord application
+
+1. Go to the Discord Developer Portal and create an application (already done: id `<application-id>`).
+2. Under **Bot**, create the bot and copy its token (keep it secret).
+
+## 2. Invite the bot
+
+https://discord.com/oauth2/authorize?client_id=<application-id>&scope=bot+applications.commands&permissions=2147576832
+
+Permissions requested:
+
+- View Channel
+- Send Messages
+- Embed Links
+- Read Message History
+- Manage Messages
+- Use Application Commands
+
+## 3. Deploy
+
+The project lives in `/opt/bots/availability` on the server.
+
+1. SSH to the server and set the token yourself:
+
+   ```
+   ssh root@<server-ip>
+   cd /opt/bots/availability
+   nano .env        # DISCORD_TOKEN=<your token>
+   ```
+
+2. Start it:
+
+   ```
+   docker compose up -d
+   docker compose logs
+   ```
+
+   You should see "Logged in as" and the synced commands.
+
+## 4. Use it
+
+In the channel where the board should appear:
+
+- `/avail channel` sets the board channel.
+- `/avail post-now` posts the board immediately.
+
+## Development
+
+```
+python -m venv .venv
+.venv/Scripts/pip install -r requirements.txt
+.venv/Scripts/python -m pytest -q
+```
+
+Env vars: `DISCORD_TOKEN` (required), `DB_PATH` (default `data/avail.db`), `BOT_TZ` (default `America/Toronto`).

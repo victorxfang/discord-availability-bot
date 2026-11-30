@@ -1,0 +1,11 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - TZ=America/Toronto
+      - BOT_TZ=America/Toronto
+      - DB_PATH=/app/data/avail.db
+    volumes:
+      - ./data:/app/data
