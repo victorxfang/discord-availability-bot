@@ -1,6 +1,6 @@
 # "Free from" availability — design
 
-_2026-11-30 · status: awaiting approval · changes the live bot described in `docs/design.md`_
+_2026-11-30 · status: approved · changes the live bot described in `docs/design.md`_
 
 ## Why
 The fixed time buttons (7:30 / 8:00 / 9:00) look cluttered and make people pick times that don't fit their evening.
