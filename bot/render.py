@@ -2,7 +2,7 @@
 from datetime import date, time
 
 from bot.logic import (
-    Announce, DayState, MoveUp, Refill, Restored, Short, is_open, slot_dt,
+    Announce, DayState, MoveUp, Refill, Restored, Short, is_open, ordered_slots, slot_dt,
 )
 
 GREEN = 0x2ECC71
@@ -39,7 +39,7 @@ def _marker(state: DayState, slot: time, now, count: int) -> str:
 
 def board_embed_data(state: DayState, now) -> dict:
     lines = [_date_header(state.day)]
-    for slot in state.slots:
+    for slot in ordered_slots(state):
         users = state.signups.get(slot, [])
         filled = min(len(users), state.size)
         bar = "▰" * filled + "▱" * (state.size - filled)
@@ -58,7 +58,7 @@ def board_embed_data(state: DayState, now) -> dict:
 
 def button_specs(state: DayState, now) -> list[tuple[str, str, str, bool]]:
     specs = []
-    for slot in state.slots:
+    for slot in ordered_slots(state):
         full = len(state.signups.get(slot, [])) >= state.size
         specs.append((
             f"avail:slot:{slot.strftime('%H%M')}",

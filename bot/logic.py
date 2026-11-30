@@ -60,6 +60,11 @@ def slot_dt(state: DayState, slot: time) -> datetime:
     return datetime.combine(day, slot, tzinfo=state.tz)
 
 
+def ordered_slots(state: DayState) -> list[time]:
+    """Slots in bot-day order: after-midnight slots (before 04:00) come last."""
+    return sorted(state.slots, key=lambda s: slot_dt(state, s))
+
+
 def is_open(state: DayState, slot: time, now: datetime) -> bool:
     return now < slot_dt(state, slot)
 
@@ -119,7 +124,7 @@ def decide(state: DayState, now: datetime) -> list[Action]:
     size = state.size
 
     if state.announced is None:
-        for slot in sorted(state.slots):
+        for slot in ordered_slots(state):
             users = state.signups.get(slot, [])
             if is_open(state, slot, now) and len(users) >= size:
                 state.announced = slot
@@ -129,7 +134,7 @@ def decide(state: DayState, now: datetime) -> list[Action]:
 
     announced = state.announced
     if now <= slot_dt(state, announced) - MOVE_UP_CUTOFF:
-        for slot in sorted(state.slots):
+        for slot in ordered_slots(state):
             if slot_dt(state, slot) >= slot_dt(state, announced):
                 break
             users = state.signups.get(slot, [])

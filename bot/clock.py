@@ -7,8 +7,8 @@ from bot.store import Settings
 
 
 def day_for(now: datetime) -> date:
-    """The 'bot day' for now: hours before 04:00 still belong to the previous day."""
-    return (now - timedelta(hours=4)).date()
+    """The 'bot day' for now: hours before NEXT_DAY_BEFORE still belong to the previous day."""
+    return (now - timedelta(hours=NEXT_DAY_BEFORE.hour, minutes=NEXT_DAY_BEFORE.minute)).date()
 
 
 def post_due(now: datetime, settings: Settings, posted_day: date | None) -> bool:

@@ -2,6 +2,8 @@
 import re
 from datetime import time
 
+from bot.logic import NEXT_DAY_BEFORE
+
 STYLE_NAMES = {
     "green": "success",
     "grey": "secondary",
@@ -27,7 +29,7 @@ def parse_times(text: str) -> list[time]:
     times = [parse_hhmm(p) for p in parts]
     if len(set(times)) != len(times):
         raise ValueError("Duplicate times — each time can only appear once.")
-    return sorted(times)
+    return sorted(times, key=lambda t: (t < NEXT_DAY_BEFORE, t))
 
 
 def parse_custom_id(custom_id: str) -> tuple[str, time | None]:

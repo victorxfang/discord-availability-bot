@@ -83,3 +83,14 @@ def test_announcement_status(state):
     full = f"✅ Full again — we play at {ts(state, T2000)}."
     assert announcement_status(state, Restored(T2000)) == full
     assert announcement_status(state, Refill(T2000, [7])) == full
+
+
+def test_board_lists_after_midnight_slot_last():
+    st = DayState(day=date(2026, 11, 30), slots=[time(0, 30), T2000, T2100], size=5, tz=TZ)
+    lines = board_embed_data(st, at(12))["description"].splitlines()
+    assert lines[1].startswith(ts(st, T2000))
+    assert lines[2].startswith(ts(st, T2100))
+    assert lines[3].startswith(ts(st, time(0, 30)))
+    assert [x[0] for x in button_specs(st, at(12))][:3] == [
+        "avail:slot:2000", "avail:slot:2100", "avail:slot:0030",
+    ]

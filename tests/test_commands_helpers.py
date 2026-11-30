@@ -49,3 +49,8 @@ def test_style_names():
     assert STYLE_NAMES == {
         "green": "success", "grey": "secondary", "blurple": "primary", "red": "danger",
     }
+
+
+def test_parse_times_orders_after_midnight_last():
+    assert parse_times("21:00 00:30") == [time(21, 0), time(0, 30)]
+    assert parse_times("03:59 04:00 23:00") == [time(4, 0), time(23, 0), time(3, 59)]

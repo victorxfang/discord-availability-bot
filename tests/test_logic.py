@@ -169,3 +169,27 @@ def test_earliest_full_slot_wins_on_first_announce(state):
     fill(state, T2100, [1, 2, 3, 4, 5])
     fill(state, T1930, [1, 2, 3, 4, 5])
     assert decide(state, at(12)) == [Announce(T1930, [1, 2, 3, 4, 5])]
+
+
+# ---- after-midnight slots (bot-day order) --------------------------------
+T0030 = time(0, 30)
+
+
+@pytest.fixture
+def late_state():
+    return DayState(
+        day=date(2026, 11, 30), slots=[T0030, T2000, T2100], size=5, tz=TZ,
+    )
+
+
+def test_after_midnight_slot_does_not_win_earliest(late_state):
+    fill(late_state, T2100, [1, 2, 3, 4, 5])
+    fill(late_state, T0030, [1, 2, 3, 4, 5])
+    assert decide(late_state, at(12)) == [Announce(T2100, [1, 2, 3, 4, 5])]
+
+
+def test_move_up_works_when_after_midnight_slot_exists(late_state):
+    fill(late_state, T2100, [1, 2, 3, 4, 5], at(14))
+    assert decide(late_state, at(14)) == [Announce(T2100, [1, 2, 3, 4, 5])]
+    fill(late_state, T2000, [1, 2, 3, 4, 5], at(15))
+    assert decide(late_state, at(15)) == [MoveUp(T2000, [1, 2, 3, 4, 5])]
