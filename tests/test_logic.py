@@ -70,7 +70,7 @@ def test_any_time_joins_open_slots_only(state):
 def test_cant_today_clears_and_marks_out(state):
     toggle(state, 1, T2000, at(12))
     toggle(state, 1, T2100, at(12))
-    set_out(state, 1)
+    set_out(state, 1, at(12))
     assert state.signups[T2000] == []
     assert state.signups[T2100] == []
     assert state.out == [1]
@@ -193,3 +193,32 @@ def test_move_up_works_when_after_midnight_slot_exists(late_state):
     assert decide(late_state, at(14)) == [Announce(T2100, [1, 2, 3, 4, 5])]
     fill(late_state, T2000, [1, 2, 3, 4, 5], at(15))
     assert decide(late_state, at(15)) == [MoveUp(T2000, [1, 2, 3, 4, 5])]
+
+
+# ---- roster freeze once the game has started -----------------------------
+def test_no_refill_or_short_after_game_starts(state):
+    fill(state, T2000, [1, 2, 3, 4, 5, 6])
+    decide(state, at(12))
+    set_out(state, 2, at(21))
+    assert decide(state, at(21)) == []
+    assert state.roster == [1, 2, 3, 4, 5]
+    state.signups[T2000].remove(3)
+    assert decide(state, at(20, 0)) == []
+
+
+def test_no_move_up_after_game_starts(state):
+    fill(state, T2000, [1, 2, 3, 4, 5])
+    decide(state, at(12))
+    state.signups[T1930] = [1, 2, 3, 4, 5]
+    assert decide(state, at(20, 30)) == []
+    assert state.announced == T2000
+
+
+def test_set_out_keeps_started_slots(state):
+    fill(state, T1930, [1])
+    fill(state, T2100, [1])
+    reply = set_out(state, 1, at(20))
+    assert state.signups[T1930] == [1]
+    assert state.signups[T2100] == []
+    assert state.out == [1]
+    assert "can't make it" in reply

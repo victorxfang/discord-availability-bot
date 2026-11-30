@@ -47,7 +47,7 @@ class AvailButton(
                 return toggle(state, user, slot, now)
             if kind == "any":
                 return set_any(state, user, now)
-            return set_out(state, user)
+            return set_out(state, user, now)
 
         await bot.apply(interaction, mutate)
 

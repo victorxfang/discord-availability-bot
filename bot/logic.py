@@ -108,11 +108,14 @@ def set_any(state: DayState, user: int, now: datetime) -> str:
     return "You're in for any time · tap again to drop."
 
 
-def set_out(state: DayState, user: int) -> str:
+def set_out(state: DayState, user: int, now: datetime) -> str:
+    """Mark the user out and drop them from slots that haven't started (started games keep them)."""
     if user in state.out:
         state.out.remove(user)
         return "You're no longer marked out today."
     for slot in state.slots:
+        if not is_open(state, slot, now):
+            continue
         users = _users(state, slot)
         if user in users:
             users.remove(user)
@@ -133,6 +136,9 @@ def decide(state: DayState, now: datetime) -> list[Action]:
         return []
 
     announced = state.announced
+    if now >= slot_dt(state, announced):
+        return []  # the game has started: the roster is frozen, no move-up, refill or short
+
     if now <= slot_dt(state, announced) - MOVE_UP_CUTOFF:
         for slot in ordered_slots(state):
             if slot_dt(state, slot) >= slot_dt(state, announced):
