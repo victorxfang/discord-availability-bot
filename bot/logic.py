@@ -50,12 +50,7 @@ class Short:
     dropped: list[int]
 
 
-@dataclass
-class Restored:
-    slot: time
-
-
-Action = Announce | MoveUp | Refill | Short | Restored
+Action = Announce | MoveUp | Refill | Short
 
 
 def slot_dt(state: DayState, slot: time) -> datetime:
@@ -155,16 +150,12 @@ def decide(state: DayState, now: datetime) -> list[Action]:
     new = state.signups.get(announced, [])[:size]
     added = [u for u in new if u not in state.roster]
     dropped = [u for u in state.roster if u not in new]
-    was_short = len(state.roster) < size
     actions: list[Action] = []
     if added:
         actions.append(Refill(announced, added))
         state.pending_refill += [u for u in added if u not in state.pending_refill]
-    if len(new) < size:
-        if added or dropped:
-            actions.append(Short(announced, size - len(new), dropped))
-    elif was_short and not added:
-        actions.append(Restored(announced))
+    if len(new) < size and (added or dropped):
+        actions.append(Short(announced, size - len(new), dropped))
     state.roster = new
     return actions
 

@@ -236,3 +236,17 @@ def test_tick_daily_post_cleans_up_after_offline_day(tmp_path):
         assert bot.store.load_day(DAY, TZ).board_message_id == 1001
 
     run(tmp_path, old_day(date(2026, 11, 28), 428), [step])
+
+
+def test_closed_board_reply(tmp_path):
+    async def step(bot, ch):
+        st = bot.store.load_day(DAY, TZ)
+        assert bot._closed_text(st, NOW) == (
+            "This board has closed — use the latest board in the channel."
+        )
+        tomorrow_noon = int(datetime(2026, 12, 1, 12, 0, tzinfo=TZ).timestamp())
+        assert bot._closed_text(None, NOW) == (
+            f"This board has closed — a new one posts at <t:{tomorrow_noon}:t>."
+        )
+
+    run(tmp_path, base_state(), [step])

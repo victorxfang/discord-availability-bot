@@ -293,3 +293,17 @@ def test_unsent_announcement_waits_while_roster_is_short(state):
     toggle(state, 7, T2000, at(12))
     assert decide(state, at(12)) == [Refill(T2000, [7])]
     assert pending_sends(state, at(12)) == [Announce(T2000, [1, 3, 4, 5, 7])]
+
+
+def test_refilled_roster_never_emits_restored(state):
+    import bot.logic as logic
+    assert not hasattr(logic, "Restored")
+    fill(state, T2000, [1, 2, 3, 4, 5])
+    decide(state, at(12))
+    toggle(state, 2, T2000, at(12))
+    toggle(state, 3, T2000, at(12))
+    assert decide(state, at(12)) == [Short(T2000, 2, [2, 3])]
+    toggle(state, 2, T2000, at(12))
+    assert decide(state, at(12)) == [Refill(T2000, [2]), Short(T2000, 1, [])]
+    toggle(state, 3, T2000, at(12))
+    assert decide(state, at(12)) == [Refill(T2000, [3])]

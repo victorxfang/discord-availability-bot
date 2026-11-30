@@ -2,7 +2,7 @@
 from datetime import date, time
 
 from bot.logic import (
-    Announce, DayState, MoveUp, Refill, Restored, Short, is_open, ordered_slots, slot_dt,
+    Announce, DayState, MoveUp, Refill, Short, is_open, ordered_slots, slot_dt,
 )
 
 GREEN = 0x2ECC71
@@ -19,7 +19,7 @@ def _date_header(day: date) -> str:
 
 def _label(slot: time) -> str:
     hour = slot.hour % 12 or 12
-    return f"{hour}:{slot.minute:02d} {'AM' if slot.hour < 12 else 'PM'}"
+    return f"{hour}:{slot.minute:02d} {'AM' if slot.hour < 12 else 'PM'} ET"
 
 
 def _mentions(users: list[int], sep: str) -> str:
@@ -45,7 +45,10 @@ def board_embed_data(state: DayState, now) -> dict:
         bar = "▰" * filled + "▱" * (state.size - filled)
         line = f"{_marker(state, slot, now, len(users))}{_ts(state, slot)}  {bar}  {len(users)}/{state.size}"
         if users:
-            line += "  " + _mentions(users, ", ")
+            line += "  " + _mentions(users[:state.size], ", ")
+        backups = users[state.size:]
+        if backups:
+            line += f" · {'Backups' if len(backups) > 1 else 'Backup'}: {_mentions(backups, ', ')}"
         lines.append(line)
     if state.out:
         lines.append(f"Can't today: {_mentions(state.out, ', ')}")
@@ -81,7 +84,7 @@ def action_text(state: DayState, action: Announce | MoveUp | Refill) -> str:
     return text
 
 
-def announcement_status(state: DayState, action: Short | Restored | Refill) -> str:
+def announcement_status(state: DayState, action: Short | Refill) -> str:
     if isinstance(action, Short):
         if action.dropped:
             return f"⚠️ {_mentions(action.dropped, ' ')} dropped — need {action.missing} more."

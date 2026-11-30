@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from bot.logic import Announce, DayState, MoveUp, Refill, Restored, Short, slot_dt
+from bot.logic import Announce, DayState, MoveUp, Refill, Short, slot_dt
 from bot.render import action_text, announcement_status, board_embed_data, button_specs
 
 TZ = ZoneInfo("America/Toronto")
@@ -50,7 +50,15 @@ def test_announced_marker_and_color(state):
 def test_overfull_bar_stays_size(state):
     state.signups[T2100] = [1, 2, 3, 4, 5, 6]
     d = board_embed_data(state, at(12))["description"]
-    assert "▰▰▰▰▰  6/5" in d
+    assert "▰▰▰▰▰  6/5  <@1>, <@2>, <@3>, <@4>, <@5> · Backup: <@6>" in d
+
+
+def test_several_backups(state):
+    state.signups[T2100] = [1, 2, 3, 4, 5, 6, 7]
+    d = board_embed_data(state, at(12))["description"]
+    assert "<@1>, <@2>, <@3>, <@4>, <@5> · Backups: <@6>, <@7>" in d
+    state.signups[T2100] = [1, 2, 3, 4, 5]
+    assert "Backup" not in board_embed_data(state, at(12))["description"]
 
 
 def test_full_slot_button_green_and_started_disabled(state):
@@ -59,9 +67,9 @@ def test_full_slot_button_green_and_started_disabled(state):
     assert [x[0] for x in specs] == [
         "avail:slot:1930", "avail:slot:2000", "avail:slot:2100", "avail:any", "avail:out",
     ]
-    assert specs[0][1] == "7:30 PM" and specs[0][3] is True and specs[0][2] == "grey"
-    assert specs[1] == (specs[1][0], "8:00 PM", "green", False)
-    assert specs[2][1] == "9:00 PM" and specs[2][2] == "grey" and specs[2][3] is False
+    assert specs[0][1] == "7:30 PM ET" and specs[0][3] is True and specs[0][2] == "grey"
+    assert specs[1] == (specs[1][0], "8:00 PM ET", "green", False)
+    assert specs[2][1] == "9:00 PM ET" and specs[2][2] == "grey" and specs[2][3] is False
     assert specs[3] == ("avail:any", "Any time", "blurple", False)
     assert specs[4] == ("avail:out", "Can't today", "red", False)
 
@@ -81,7 +89,6 @@ def test_announcement_status(state):
     assert announcement_status(state, Short(T2000, 1, [2])) == "⚠️ <@2> dropped — need 1 more."
     assert announcement_status(state, Short(T2000, 2, [])) == "⚠️ Need 2 more."
     full = f"✅ Full again — we play at {ts(state, T2000)}."
-    assert announcement_status(state, Restored(T2000)) == full
     assert announcement_status(state, Refill(T2000, [7])) == full
 
 

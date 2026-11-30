@@ -11,7 +11,7 @@ from discord.ext import commands
 
 from bot.clock import day_for, next_post_at
 from bot.logic import (
-    Announce, DayState, MoveUp, Refill, Restored, Short, announcement_pending, decide,
+    Announce, DayState, MoveUp, Refill, Short, announcement_pending, decide,
     pending_sends,
 )
 from bot.render import action_text, announcement_status, board_embed_data
@@ -174,7 +174,7 @@ class AvailBot(commands.Bot):
             elif isinstance(action, Refill):
                 await self._deliver_refill(state, action)
                 await self._edit_status(state, action)
-            elif isinstance(action, (Short, Restored)):
+            elif isinstance(action, Short):
                 await self._edit_status(state, action)
 
     async def _edit_status(self, state: DayState, action) -> None:
