@@ -5,7 +5,7 @@ import pytest
 
 from bot.logic import (
     Announce, DayState, MoveUp, Refill, Short,
-    decide, is_open, set_any, set_out, slot_dt, toggle,
+    decide, is_open, pending_sends, set_any, set_out, slot_dt, toggle,
 )
 
 TZ = ZoneInfo("America/Toronto")
@@ -222,3 +222,74 @@ def test_set_out_keeps_started_slots(state):
     assert state.signups[T2100] == []
     assert state.out == [1]
     assert "can't make it" in reply
+
+
+# ---- pending (undelivered) sends ------------------------------------------
+def announced_state(state, users=(1, 2, 3, 4, 5)):
+    fill(state, T2000, list(users))
+    decide(state, at(12))
+    return state
+
+
+def test_nothing_pending_without_announcement(state):
+    assert pending_sends(state, at(12)) == []
+
+
+def test_unsent_announcement_is_pending(state):
+    announced_state(state)
+    assert pending_sends(state, at(12)) == [Announce(T2000, [1, 2, 3, 4, 5])]
+
+
+def test_delivered_announcement_is_not_pending(state):
+    announced_state(state)
+    state.announce_message_id, state.announce_slot = 99, T2000
+    assert pending_sends(state, at(12)) == []
+
+
+def test_unsent_move_up_is_pending(state):
+    fill(state, T2100, [1, 2, 3, 4, 5], at(14))
+    decide(state, at(14))
+    state.announce_message_id, state.announce_slot = 99, T2100
+    fill(state, T2000, [1, 2, 3, 4, 7], at(15))
+    decide(state, at(15))
+    assert pending_sends(state, at(15)) == [MoveUp(T2000, [1, 2, 3, 4, 7])]
+
+
+def test_refill_marks_pending_and_is_resent(state):
+    announced_state(state, [1, 2, 3, 4, 5, 6])
+    state.announce_message_id, state.announce_slot = 99, T2000
+    toggle(state, 2, T2000, at(12))
+    assert decide(state, at(12)) == [Refill(T2000, [6])]
+    assert state.pending_refill == [6]
+    assert pending_sends(state, at(12)) == [Refill(T2000, [6])]
+
+
+def test_pending_refill_skips_users_no_longer_on_roster(state):
+    announced_state(state)
+    state.announce_message_id, state.announce_slot = 99, T2000
+    state.pending_refill = [6, 3]
+    assert pending_sends(state, at(12)) == [Refill(T2000, [3])]
+    state.pending_refill = [6]
+    assert pending_sends(state, at(12)) == []
+
+
+def test_unsent_announcement_covers_pending_refill(state):
+    announced_state(state)
+    state.pending_refill = [5]
+    assert pending_sends(state, at(12)) == [Announce(T2000, [1, 2, 3, 4, 5])]
+
+
+def test_no_retry_long_after_game_start(state):
+    announced_state(state)
+    assert pending_sends(state, at(20, 59)) == [Announce(T2000, [1, 2, 3, 4, 5])]
+    assert pending_sends(state, at(21, 0)) == []
+
+
+def test_unsent_announcement_waits_while_roster_is_short(state):
+    announced_state(state)
+    toggle(state, 2, T2000, at(12))
+    assert decide(state, at(12)) == [Short(T2000, 1, [2])]
+    assert pending_sends(state, at(12)) == []
+    toggle(state, 7, T2000, at(12))
+    assert decide(state, at(12)) == [Refill(T2000, [7])]
+    assert pending_sends(state, at(12)) == [Announce(T2000, [1, 3, 4, 5, 7])]

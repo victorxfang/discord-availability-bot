@@ -10,7 +10,10 @@ import discord
 from discord.ext import commands
 
 from bot.clock import day_for
-from bot.logic import Announce, DayState, MoveUp, Refill, Restored, Short, decide
+from bot.logic import (
+    Announce, DayState, MoveUp, Refill, Restored, Short, announcement_pending, decide,
+    pending_sends,
+)
 from bot.render import action_text, announcement_status, board_embed_data
 from bot.store import Store
 
@@ -119,27 +122,55 @@ class AvailBot(commands.Bot):
     def _announcement_base(self, state: DayState) -> str:
         return action_text(state, Announce(state.announced, state.roster))
 
+    async def _deliver_announcement(self, state: DayState, action: Announce | MoveUp) -> None:
+        """Send the announcement; only a delivered send updates (and saves) what was announced."""
+        old_id = state.announce_message_id
+        new_id = await self._send(state, action_text(state, action), action.users)
+        if new_id is None:
+            return  # still pending: the scheduler tick re-sends it
+        if isinstance(action, MoveUp) and old_id is not None:
+            await self._edit_announcement(state, MOVED_UP_TEXT)
+        state.announce_message_id = new_id
+        state.announce_slot = action.slot
+        state.pending_refill = []  # the new message pinged the whole roster
+        self.store.save_day(state)
+
+    async def _deliver_refill(self, state: DayState, action: Refill) -> bool:
+        """Send a refill ping; its users stay in pending_refill until the send succeeds."""
+        state.pending_refill += [u for u in action.users if u not in state.pending_refill]
+        self.store.save_day(state)
+        if await self._send(state, action_text(state, action), action.users) is None:
+            return False
+        state.pending_refill = [u for u in state.pending_refill if u not in action.users]
+        self.store.save_day(state)
+        return True
+
     async def carry_out(self, state: DayState, actions: list) -> None:
         for action in actions:
             if isinstance(action, (Announce, MoveUp)):
-                old_id = state.announce_message_id
-                new_id = await self._send(state, action_text(state, action), action.users)
-                if new_id is not None:
-                    if isinstance(action, MoveUp) and old_id is not None:
-                        await self._edit_announcement(state, MOVED_UP_TEXT)
-                    state.announce_message_id = new_id
-                    self.store.save_day(state)
+                await self._deliver_announcement(state, action)
+            elif announcement_pending(state):
+                # The announcement itself hasn't gone out: its retry pings the current roster,
+                # so refill pings and status edits would only duplicate or mislabel it.
+                continue
             elif isinstance(action, Refill):
-                await self._send(state, action_text(state, action), action.users)
-                await self._edit_announcement(
-                    state,
-                    self._announcement_base(state) + "\n" + announcement_status(state, action),
-                )
+                await self._deliver_refill(state, action)
+                await self._edit_status(state, action)
             elif isinstance(action, (Short, Restored)):
-                await self._edit_announcement(
-                    state,
-                    self._announcement_base(state) + "\n" + announcement_status(state, action),
-                )
+                await self._edit_status(state, action)
+
+    async def _edit_status(self, state: DayState, action) -> None:
+        await self._edit_announcement(
+            state, self._announcement_base(state) + "\n" + announcement_status(state, action)
+        )
+
+    async def send_pending(self, state: DayState, now: datetime) -> None:
+        """Re-send announcements and refill pings that were decided but never delivered."""
+        for action in pending_sends(state, now):
+            if isinstance(action, (Announce, MoveUp)):
+                await self._deliver_announcement(state, action)
+            elif isinstance(action, Refill):
+                await self._deliver_refill(state, action)
 
     # ---- state changes ----------------------------------------------------
     async def apply(

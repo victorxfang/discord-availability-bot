@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 MOVE_UP_CUTOFF = timedelta(minutes=60)
+RETRY_GRACE = timedelta(minutes=60)  # stop retrying lost pings this long after the game starts
 NEXT_DAY_BEFORE = time(4, 0)
 
 
@@ -20,6 +21,8 @@ class DayState:
     board_message_id: int | None = None
     announce_message_id: int | None = None
     channel_id: int | None = None
+    announce_slot: time | None = None  # slot the delivered announcement message refers to
+    pending_refill: list[int] = field(default_factory=list)  # refill pings not yet delivered
 
 
 @dataclass
@@ -156,6 +159,7 @@ def decide(state: DayState, now: datetime) -> list[Action]:
     actions: list[Action] = []
     if added:
         actions.append(Refill(announced, added))
+        state.pending_refill += [u for u in added if u not in state.pending_refill]
     if len(new) < size:
         if added or dropped:
             actions.append(Short(announced, size - len(new), dropped))
@@ -163,3 +167,25 @@ def decide(state: DayState, now: datetime) -> list[Action]:
         actions.append(Restored(announced))
     state.roster = new
     return actions
+
+
+def announcement_pending(state: DayState) -> bool:
+    """True when the announcement for the current slot hasn't been delivered."""
+    return state.announced is not None and (
+        state.announce_message_id is None or state.announce_slot != state.announced
+    )
+
+
+def pending_sends(state: DayState, now: datetime) -> list[Action]:
+    """Pings that were decided but never delivered (send failed or the bot crashed)."""
+    if state.announced is None or now >= slot_dt(state, state.announced) + RETRY_GRACE:
+        return []
+    if announcement_pending(state):
+        # A fresh announcement pings the whole current roster, which covers any pending refill.
+        # While the roster is short it waits: "we can play" would be wrong until it refills.
+        if len(state.roster) < state.size:
+            return []
+        cls = MoveUp if state.announce_message_id is not None else Announce
+        return [cls(state.announced, list(state.roster))]
+    users = [u for u in state.pending_refill if u in state.roster]
+    return [Refill(state.announced, users)] if users else []

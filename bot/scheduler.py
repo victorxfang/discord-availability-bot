@@ -1,4 +1,4 @@
-"""Once-a-minute tick: daily post, lock refresh, and a decide() safety net."""
+"""Once-a-minute tick: daily post, lock refresh, a decide() safety net and retry of lost pings."""
 import logging
 from datetime import timedelta
 
@@ -67,3 +67,4 @@ async def run_tick(bot) -> None:
             bot.store.save_day(state)
             await bot.edit_board(state, now)
             await bot.carry_out(state, actions)
+        await bot.send_pending(state, now)

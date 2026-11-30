@@ -11,10 +11,18 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS day(
     day TEXT PRIMARY KEY, slots TEXT, size INT, announced TEXT,
-    roster TEXT, out TEXT, board_msg INT, announce_msg INT, channel INT);
+    roster TEXT, out TEXT, board_msg INT, announce_msg INT, channel INT,
+    announce_slot TEXT, pending_refill TEXT);
 CREATE TABLE IF NOT EXISTS signup(
     day TEXT, slot TEXT, user INT, seq INT, PRIMARY KEY(day, slot, user));
 """
+
+# Columns added after the first schema; added in place to an older database file.
+_ADDED_DAY_COLUMNS = [
+    ("channel", "INT"),
+    ("announce_slot", "TEXT"),
+    ("pending_refill", "TEXT"),
+]
 
 
 def _t(value: time) -> str:
@@ -44,6 +52,20 @@ class Store:
         self._conn = sqlite3.connect(path, check_same_thread=False)
         with self._conn:
             self._conn.executescript(_SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        have = {row[1] for row in self._conn.execute("PRAGMA table_info(day)")}
+        with self._conn:
+            for name, kind in _ADDED_DAY_COLUMNS:
+                if name in have:
+                    continue
+                self._conn.execute(f"ALTER TABLE day ADD COLUMN {name} {kind}")
+                if name == "announce_slot":
+                    # An announcement sent before this column existed matched the announced slot.
+                    self._conn.execute(
+                        "UPDATE day SET announce_slot = announced WHERE announce_msg IS NOT NULL"
+                    )
 
     def close(self) -> None:
         self._conn.close()
@@ -76,12 +98,12 @@ class Store:
     def load_day(self, day: date, tz) -> DayState | None:
         key = day.isoformat()
         row = self._conn.execute(
-            "SELECT slots, size, announced, roster, out, board_msg, announce_msg, channel "
-            "FROM day WHERE day = ?", (key,)
+            "SELECT slots, size, announced, roster, out, board_msg, announce_msg, channel, "
+            "announce_slot, pending_refill FROM day WHERE day = ?", (key,)
         ).fetchone()
         if row is None:
             return None
-        slots, size, announced, roster, out, board, ann, channel = row
+        slots, size, announced, roster, out, board, ann, channel, ann_slot, pending = row
         signups: dict[time, list[int]] = {}
         for slot, user in self._conn.execute(
             "SELECT slot, user FROM signup WHERE day = ? ORDER BY seq", (key,)
@@ -99,6 +121,8 @@ class Store:
             board_message_id=board,
             announce_message_id=ann,
             channel_id=channel,
+            announce_slot=_p(ann_slot) if ann_slot else None,
+            pending_refill=json.loads(pending) if pending else [],
         )
 
     def save_day(self, st: DayState) -> None:
@@ -106,7 +130,8 @@ class Store:
         with self._conn:
             self._conn.execute(
                 "INSERT OR REPLACE INTO day(day, slots, size, announced, roster, out, "
-                "board_msg, announce_msg, channel) VALUES (?,?,?,?,?,?,?,?,?)",
+                "board_msg, announce_msg, channel, announce_slot, pending_refill) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     key,
                     json.dumps([_t(x) for x in st.slots]),
@@ -117,6 +142,8 @@ class Store:
                     st.board_message_id,
                     st.announce_message_id,
                     st.channel_id,
+                    _t(st.announce_slot) if st.announce_slot else None,
+                    json.dumps(st.pending_refill),
                 ),
             )
             self._conn.execute("DELETE FROM signup WHERE day = ?", (key,))
