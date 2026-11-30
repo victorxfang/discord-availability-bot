@@ -1,0 +1,171 @@
+from datetime import date, datetime, time
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from bot.logic import (
+    Announce, DayState, MoveUp, Refill, Short,
+    decide, is_open, set_any, set_out, slot_dt, toggle,
+)
+
+TZ = ZoneInfo("America/Toronto")
+T1930, T2000, T2030, T2100 = time(19, 30), time(20, 0), time(20, 30), time(21, 0)
+
+
+def at(h, m=0):
+    return datetime(2026, 11, 30, h, m, tzinfo=TZ)
+
+
+@pytest.fixture
+def state():
+    return DayState(
+        day=date(2026, 11, 30),
+        slots=[T1930, T2000, T2100],
+        size=5,
+        tz=TZ,
+    )
+
+
+def fill(state, slot, users, now=None):
+    for u in users:
+        toggle(state, u, slot, now or at(12))
+
+
+def test_slot_dt_after_midnight_is_next_day(state):
+    assert slot_dt(state, time(0, 30)).date() == date(2026, 12, 1)
+    assert slot_dt(state, T2000).date() == date(2026, 11, 30)
+    assert is_open(state, T2000, at(19, 59))
+    assert not is_open(state, T2000, at(20, 0))
+
+
+def test_toggle_join_and_reply(state):
+    reply = toggle(state, 1, T2000, at(12))
+    assert "You're in for" in reply
+    assert state.signups[T2000] == [1]
+
+
+def test_toggle_twice_removes(state):
+    toggle(state, 1, T2000, at(12))
+    reply = toggle(state, 1, T2000, at(12))
+    assert state.signups[T2000] == []
+    assert "dropped" in reply
+
+
+def test_toggle_locked_slot(state):
+    reply = toggle(state, 1, T1930, at(19, 45))
+    assert state.signups.get(T1930, []) == []
+    assert "already started" in reply
+
+
+def test_any_time_joins_open_slots_only(state):
+    set_any(state, 1, at(19, 45))
+    assert state.signups.get(T1930, []) == []
+    assert state.signups[T2000] == [1]
+    assert state.signups[T2100] == [1]
+    set_any(state, 1, at(19, 45))
+    assert state.signups[T2000] == []
+    assert state.signups[T2100] == []
+
+
+def test_cant_today_clears_and_marks_out(state):
+    toggle(state, 1, T2000, at(12))
+    toggle(state, 1, T2100, at(12))
+    set_out(state, 1)
+    assert state.signups[T2000] == []
+    assert state.signups[T2100] == []
+    assert state.out == [1]
+    toggle(state, 1, T2000, at(12))
+    assert state.out == []
+
+
+def test_four_signups_no_action(state):
+    fill(state, T2000, [1, 2, 3, 4])
+    assert decide(state, at(12)) == []
+
+
+def test_fifth_signup_announces_those_five(state):
+    fill(state, T2000, [1, 2, 3, 4, 5])
+    assert decide(state, at(12)) == [Announce(T2000, [1, 2, 3, 4, 5])]
+    assert decide(state, at(12)) == []
+
+
+def test_sixth_is_backup_no_ping(state):
+    fill(state, T2000, [1, 2, 3, 4, 5])
+    decide(state, at(12))
+    toggle(state, 6, T2000, at(12))
+    assert decide(state, at(12)) == []
+    assert state.roster == [1, 2, 3, 4, 5]
+
+
+def test_drop_emits_short_then_backup_refills(state):
+    fill(state, T2000, [1, 2, 3, 4, 5, 6])
+    decide(state, at(12))
+    toggle(state, 2, T2000, at(12))
+    assert decide(state, at(12)) == [Refill(T2000, [6])]
+    assert state.roster == [1, 3, 4, 5, 6]
+
+
+def test_drop_without_backup_short_then_refill(state):
+    fill(state, T2000, [1, 2, 3, 4, 5])
+    decide(state, at(12))
+    toggle(state, 2, T2000, at(12))
+    assert decide(state, at(12)) == [Short(T2000, 1, [2])]
+    toggle(state, 7, T2000, at(12))
+    assert decide(state, at(12)) == [Refill(T2000, [7])]
+
+
+def test_short_is_not_repeated_without_changes(state):
+    fill(state, T2000, [1, 2, 3, 4, 5])
+    decide(state, at(12))
+    toggle(state, 2, T2000, at(12))
+    decide(state, at(12))
+    assert decide(state, at(12)) == []
+
+
+def test_dropper_rejoining_is_a_refill(state):
+    fill(state, T2000, [1, 2, 3, 4, 5])
+    decide(state, at(12))
+    toggle(state, 2, T2000, at(12))
+    decide(state, at(12))
+    toggle(state, 2, T2000, at(12))
+    assert decide(state, at(12)) == [Refill(T2000, [2])]
+
+
+def test_later_slot_full_no_ping(state):
+    fill(state, T2000, [1, 2, 3, 4, 5])
+    decide(state, at(12))
+    fill(state, T2100, [1, 2, 3, 4, 5])
+    assert decide(state, at(12)) == []
+
+
+def test_earlier_slot_moves_up_before_cutoff(state):
+    fill(state, T2100, [1, 2, 3, 4, 5], at(14))
+    assert decide(state, at(14)) == [Announce(T2100, [1, 2, 3, 4, 5])]
+    fill(state, T2000, [1, 2, 3, 4, 5], at(15))
+    assert decide(state, at(15)) == [MoveUp(T2000, [1, 2, 3, 4, 5])]
+    assert state.announced == T2000
+
+
+def test_no_move_up_after_cutoff(state):
+    fill(state, T2100, [1, 2, 3, 4, 5], at(14))
+    decide(state, at(14))
+    fill(state, T1930, [1, 2, 3, 4, 5], at(20, 5))
+    assert decide(state, at(20, 5)) == []
+    assert state.announced == T2100
+
+
+def test_no_move_up_inside_cutoff_window():
+    state = DayState(
+        day=date(2026, 11, 30), slots=[T2030, T2100], size=5, tz=TZ,
+    )
+    fill(state, T2100, [1, 2, 3, 4, 5], at(14))
+    assert decide(state, at(14)) == [Announce(T2100, [1, 2, 3, 4, 5])]
+    fill(state, T2030, [1, 2, 3, 4, 5], at(20, 10))
+    assert decide(state, at(20, 10)) == []
+    assert state.announced == T2100
+
+
+def test_earliest_full_slot_wins_on_first_announce(state):
+    fill(state, T2100, [1, 2, 3, 4, 5])
+    fill(state, T1930, [1, 2, 3, 4, 5])
+    assert decide(state, at(12)) == [Announce(T1930, [1, 2, 3, 4, 5])]
