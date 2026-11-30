@@ -1,26 +1,58 @@
-"""Persistent board buttons. Every button is a DynamicItem so any slot id routes after restart."""
+"""Persistent board controls. Both are DynamicItems so they route after a restart."""
 import re
-from datetime import datetime
+from datetime import datetime, time
 
 import discord
 
-from bot.helpers import STYLE_NAMES, parse_custom_id
-from bot.logic import DayState, set_any, set_out, toggle
-from bot.render import button_specs
+from bot.logic import DayState, set_from, set_out
+from bot.render import select_specs
+
+FROM_ID = "avail:from"
+OUT_ID = "avail:out"
+PLACEHOLDER = "I'm free from…"
 
 
-def _style(name: str) -> discord.ButtonStyle:
-    return getattr(discord.ButtonStyle, STYLE_NAMES[name])
+class FromSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"avail:from"):
+    def __init__(self, options: list[tuple[str, str]] | None = None):
+        if options:
+            opts = [discord.SelectOption(label=label, value=value) for value, label in options]
+            disabled = False
+        else:
+            opts = [discord.SelectOption(label="No times left today", value="none")]
+            disabled = True
+        super().__init__(
+            discord.ui.Select(
+                custom_id=FROM_ID, placeholder=PLACEHOLDER, options=opts, disabled=disabled
+            )
+        )
+
+    @classmethod
+    async def from_custom_id(
+        cls, interaction: discord.Interaction, item: discord.ui.Select, match: re.Match[str]
+    ):
+        # Options don't matter for routing; the callback reads the selected value.
+        return cls()
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        values = self.item.values
+        value = values[0] if values else "none"
+        if value == "none":
+            await interaction.response.send_message("No times left today.", ephemeral=True)
+            return
+        try:
+            start = time(int(value[:2]), int(value[2:]))
+        except ValueError:
+            await interaction.response.send_message("Unknown time.", ephemeral=True)
+            return
+        user = interaction.user.id
+        await interaction.client.apply(interaction, lambda st, now: set_from(st, user, start, now))
 
 
-class AvailButton(
-    discord.ui.DynamicItem[discord.ui.Button],
-    template=r"avail:(?:slot:(?P<hhmm>\d{4})|any|out)",
-):
-    def __init__(self, custom_id: str, label: str, style: str, disabled: bool = False):
+class OutButton(discord.ui.DynamicItem[discord.ui.Button], template=r"avail:out"):
+    def __init__(self):
         super().__init__(
             discord.ui.Button(
-                custom_id=custom_id, label=label, style=_style(style), disabled=disabled
+                custom_id=OUT_ID, label="Can't today", style=discord.ButtonStyle.danger
             )
         )
 
@@ -28,32 +60,23 @@ class AvailButton(
     async def from_custom_id(
         cls, interaction: discord.Interaction, item: discord.ui.Button, match: re.Match[str]
     ):
-        # Label/style don't matter for routing; the callback only needs the custom_id.
-        return cls(item.custom_id, item.label or "", "grey", item.disabled)
+        return cls()
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        bot = interaction.client
-        try:
-            kind, slot = parse_custom_id(self.item.custom_id)
-        except ValueError:
-            await interaction.response.send_message("Unknown button.", ephemeral=True)
-            return
         user = interaction.user.id
 
         def mutate(state: DayState, now: datetime) -> str:
-            if kind == "slot":
-                if slot not in state.slots:
-                    return "That time isn't on today's board."
-                return toggle(state, user, slot, now)
-            if kind == "any":
-                return set_any(state, user, now)
             return set_out(state, user, now)
 
-        await bot.apply(interaction, mutate)
+        await interaction.client.apply(interaction, mutate)
 
 
 def build_board_view(state: DayState, now: datetime) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
-    for custom_id, label, style, disabled in button_specs(state, now):
-        view.add_item(AvailButton(custom_id, label, style, disabled))
+    select = FromSelect(select_specs(state, now))
+    select.row = 0
+    view.add_item(select)
+    out = OutButton()
+    out.row = 1
+    view.add_item(out)
     return view

@@ -250,3 +250,23 @@ def test_closed_board_reply(tmp_path):
         )
 
     run(tmp_path, base_state(), [step])
+
+
+def test_old_day_is_upgraded_once_to_free_from(tmp_path):
+    from bot.logic import is_grid
+
+    state = base_state(signups={time(21, 0): [1], T2000: [2]})
+
+    async def upgrade_tick(bot, ch):
+        await run_tick(bot)
+        st = bot.store.load_day(DAY, TZ)
+        assert is_grid(st.slots) and len(st.slots) == 15
+        assert 2 in st.signups[T2000] and 2 in st.signups[time(21, 0)]
+        assert 1 not in st.signups[T2000] and 1 in st.signups[time(21, 0)]
+        assert len(ch.edits) == 1
+
+    async def quiet_tick(bot, ch):
+        await run_tick(bot)
+        assert len(ch.edits) == 1
+
+    run(tmp_path, state, [upgrade_tick, quiet_tick])

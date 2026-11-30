@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from bot.logic import Announce, DayState, MoveUp, Refill, Short, slot_dt
-from bot.render import action_text, announcement_status, board_embed_data, button_specs
+from bot.logic import Announce, DayState, MoveUp, Refill, Short, decide, set_from, slot_dt
+from bot.render import GREEN, action_text, announcement_status, board_embed_data, select_specs
 
 TZ = ZoneInfo("America/Toronto")
 T1930, T2000, T2100 = time(19, 30), time(20, 0), time(21, 0)
@@ -19,59 +19,18 @@ def state():
     return DayState(day=date(2026, 11, 30), slots=[T1930, T2000, T2100], size=5, tz=TZ)
 
 
+@pytest.fixture
+def grid_state():
+    return DayState(
+        day=date(2026, 11, 30),
+        slots=[time(19, 0), time(19, 30), time(20, 0), time(20, 30), time(21, 0)],
+        size=5,
+        tz=TZ,
+    )
+
+
 def ts(state, slot):
     return f"<t:{int(slot_dt(state, slot).timestamp())}:t>"
-
-
-def test_board_shows_counts_names_and_locks(state):
-    state.signups[T1930] = [1, 2, 3]
-    state.signups[T2000] = [1, 2, 3, 4, 5]
-    state.out = [9]
-    data = board_embed_data(state, at(19, 45))
-    d = data["description"]
-    assert data["title"] == "🎮 Can we play today?"
-    assert d.splitlines()[0] == "Mon, Nov 30"
-    assert f"🔒 {ts(state, T1930)}  ▰▰▰▱▱  3/5  <@1>, <@2>, <@3>" in d
-    assert f"✅ {ts(state, T2000)}  ▰▰▰▰▰  5/5" in d
-    assert f"{ts(state, T2100)}  ▱▱▱▱▱  0/5" in d
-    assert d.splitlines()[-1] == "Can't today: <@9>"
-    assert data["color"] == 0x5865F2
-
-
-def test_announced_marker_and_color(state):
-    state.signups[T2000] = [1, 2, 3, 4, 5]
-    state.announced = T2000
-    data = board_embed_data(state, at(12))
-    assert f"⭐ {ts(state, T2000)}" in data["description"]
-    assert data["color"] == 0x2ECC71
-    assert "Can't today" not in data["description"]
-
-
-def test_overfull_bar_stays_size(state):
-    state.signups[T2100] = [1, 2, 3, 4, 5, 6]
-    d = board_embed_data(state, at(12))["description"]
-    assert "▰▰▰▰▰  6/5  <@1>, <@2>, <@3>, <@4>, <@5> · Backup: <@6>" in d
-
-
-def test_several_backups(state):
-    state.signups[T2100] = [1, 2, 3, 4, 5, 6, 7]
-    d = board_embed_data(state, at(12))["description"]
-    assert "<@1>, <@2>, <@3>, <@4>, <@5> · Backups: <@6>, <@7>" in d
-    state.signups[T2100] = [1, 2, 3, 4, 5]
-    assert "Backup" not in board_embed_data(state, at(12))["description"]
-
-
-def test_full_slot_button_green_and_started_disabled(state):
-    state.signups[T2000] = [1, 2, 3, 4, 5]
-    specs = button_specs(state, at(19, 45))
-    assert [x[0] for x in specs] == [
-        "avail:slot:1930", "avail:slot:2000", "avail:slot:2100", "avail:any", "avail:out",
-    ]
-    assert specs[0][1] == "7:30 PM ET" and specs[0][3] is True and specs[0][2] == "grey"
-    assert specs[1] == (specs[1][0], "8:00 PM ET", "green", False)
-    assert specs[2][1] == "9:00 PM ET" and specs[2][2] == "grey" and specs[2][3] is False
-    assert specs[3] == ("avail:any", "Any time", "blurple", False)
-    assert specs[4] == ("avail:out", "Can't today", "red", False)
 
 
 def test_announce_text_mentions_exact_users(state):
@@ -92,12 +51,46 @@ def test_announcement_status(state):
     assert announcement_status(state, Refill(T2000, [7])) == full
 
 
-def test_board_lists_after_midnight_slot_last():
-    st = DayState(day=date(2026, 11, 30), slots=[time(0, 30), T2000, T2100], size=5, tz=TZ)
-    lines = board_embed_data(st, at(12))["description"].splitlines()
-    assert lines[1].startswith(ts(st, T2000))
-    assert lines[2].startswith(ts(st, T2100))
-    assert lines[3].startswith(ts(st, time(0, 30)))
-    assert [x[0] for x in button_specs(st, at(12))][:3] == [
-        "avail:slot:2000", "avail:slot:2100", "avail:slot:0030",
-    ]
+def test_summary_nobody(grid_state):
+    assert "Nobody's picked a time yet." in board_embed_data(grid_state, at(12))["description"]
+
+
+def test_summary_need_more(grid_state):
+    for u in (1, 2, 3):
+        set_from(grid_state, u, time(20, 0), at(12))
+    set_from(grid_state, 4, time(20, 30), at(12))
+    d = board_embed_data(grid_state, at(12))["description"]
+    assert "4 free from" in d and "need 1 more" in d
+
+
+def test_summary_game_on_with_backup(grid_state):
+    for u in range(1, 7):
+        set_from(grid_state, u, time(20, 0), at(12))
+    decide(grid_state, at(12))
+    d = board_embed_data(grid_state, at(12))
+    assert "⭐ Game on at" in d["description"] and "Backup: <@6>" in d["description"] and d["color"] == GREEN
+
+
+def test_free_from_lines_grouped(grid_state):
+    set_from(grid_state, 1, time(19, 30), at(12))
+    set_from(grid_state, 2, time(20, 0), at(12))
+    set_from(grid_state, 3, time(20, 0), at(12))
+    d = board_embed_data(grid_state, at(12))["description"]
+    assert "Free from" in d and "<@2>, <@3>" in d
+
+
+def test_cant_today_line_and_no_one_free(grid_state):
+    grid_state.out = [9]
+    set_from(grid_state, 1, time(19, 0), at(12))
+    d = board_embed_data(grid_state, at(21, 5))["description"]
+    assert d.splitlines()[-1] == "Can't today: <@9>"
+    assert "No one is free for the times left." in d
+
+
+def test_select_specs_open_only(grid_state):
+    specs = select_specs(grid_state, at(19, 10))
+    assert specs[0] == ("1930", "7:30 PM ET") and ("1900", "7:00 PM ET") not in specs
+
+
+def test_select_specs_none_open(grid_state):
+    assert select_specs(grid_state, at(21, 5)) == []

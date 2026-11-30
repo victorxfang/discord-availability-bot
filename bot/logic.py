@@ -75,37 +75,6 @@ def _users(state: DayState, slot: time) -> list[int]:
     return state.signups.setdefault(slot, [])
 
 
-def toggle(state: DayState, user: int, slot: time, now: datetime) -> str:
-    label = _label(state, slot)
-    if not is_open(state, slot, now):
-        return f"{label} has already started."
-    users = _users(state, slot)
-    if user in users:
-        users.remove(user)
-        return f"You dropped {label}."
-    users.append(user)
-    if user in state.out:
-        state.out.remove(user)
-    return f"You're in for {label} · tap again to drop."
-
-
-def set_any(state: DayState, user: int, now: datetime) -> str:
-    open_slots = [s for s in state.slots if is_open(state, s, now)]
-    if not open_slots:
-        return "No slots left today."
-    if all(user in _users(state, s) for s in open_slots):
-        for s in open_slots:
-            _users(state, s).remove(user)
-        return "You dropped all open times."
-    for s in open_slots:
-        users = _users(state, s)
-        if user not in users:
-            users.append(user)
-    if user in state.out:
-        state.out.remove(user)
-    return "You're in for any time · tap again to drop."
-
-
 def set_from(state: DayState, user: int, start: time, now: datetime) -> str:
     """Free from `start`: in every open start at or after it, out of open earlier ones."""
     open_starts = [s for s in ordered_slots(state) if is_open(state, s, now)]

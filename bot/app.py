@@ -231,9 +231,9 @@ class AvailBot(commands.Bot):
     async def setup_hook(self) -> None:
         from bot.commands import AvailGroup
         from bot.scheduler import start_scheduler
-        from bot.views import AvailButton
+        from bot.views import FromSelect, OutButton
 
-        self.add_dynamic_items(AvailButton)
+        self.add_dynamic_items(FromSelect, OutButton)
         self.tree.add_command(AvailGroup(self))
         start_scheduler(self)
 

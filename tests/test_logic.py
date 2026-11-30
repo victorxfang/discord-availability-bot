@@ -5,7 +5,7 @@ import pytest
 
 from bot.logic import (
     Announce, DayState, MoveUp, Refill, Short,
-    decide, free_from, is_grid, is_open, pending_sends, set_any, set_from, set_out, slot_dt, toggle,
+    decide, free_from, is_grid, is_open, pending_sends, set_from, set_out, slot_dt,
     ordered_slots, upgrade_day,
 )
 
@@ -42,7 +42,14 @@ def grid_state():
 
 def fill(state, slot, users, now=None):
     for u in users:
-        toggle(state, u, slot, now or at(12))
+        state.signups.setdefault(slot, []).append(u)
+        if u in state.out:
+            state.out.remove(u)
+
+
+def drop(state, slot, users):
+    for u in users:
+        state.signups[slot].remove(u)
 
 
 def test_slot_dt_after_midnight_is_next_day(state):
@@ -52,43 +59,14 @@ def test_slot_dt_after_midnight_is_next_day(state):
     assert not is_open(state, T2000, at(20, 0))
 
 
-def test_toggle_join_and_reply(state):
-    reply = toggle(state, 1, T2000, at(12))
-    assert "You're in for" in reply
-    assert state.signups[T2000] == [1]
-
-
-def test_toggle_twice_removes(state):
-    toggle(state, 1, T2000, at(12))
-    reply = toggle(state, 1, T2000, at(12))
-    assert state.signups[T2000] == []
-    assert "dropped" in reply
-
-
-def test_toggle_locked_slot(state):
-    reply = toggle(state, 1, T1930, at(19, 45))
-    assert state.signups.get(T1930, []) == []
-    assert "already started" in reply
-
-
-def test_any_time_joins_open_slots_only(state):
-    set_any(state, 1, at(19, 45))
-    assert state.signups.get(T1930, []) == []
-    assert state.signups[T2000] == [1]
-    assert state.signups[T2100] == [1]
-    set_any(state, 1, at(19, 45))
-    assert state.signups[T2000] == []
-    assert state.signups[T2100] == []
-
-
 def test_cant_today_clears_and_marks_out(state):
-    toggle(state, 1, T2000, at(12))
-    toggle(state, 1, T2100, at(12))
+    fill(state, T2000, [1])
+    fill(state, T2100, [1])
     set_out(state, 1, at(12))
     assert state.signups[T2000] == []
     assert state.signups[T2100] == []
     assert state.out == [1]
-    toggle(state, 1, T2000, at(12))
+    fill(state, T2000, [1])
     assert state.out == []
 
 
@@ -106,7 +84,7 @@ def test_fifth_signup_announces_those_five(state):
 def test_sixth_is_backup_no_ping(state):
     fill(state, T2000, [1, 2, 3, 4, 5])
     decide(state, at(12))
-    toggle(state, 6, T2000, at(12))
+    fill(state, T2000, [6])
     assert decide(state, at(12)) == []
     assert state.roster == [1, 2, 3, 4, 5]
 
@@ -114,7 +92,7 @@ def test_sixth_is_backup_no_ping(state):
 def test_drop_emits_short_then_backup_refills(state):
     fill(state, T2000, [1, 2, 3, 4, 5, 6])
     decide(state, at(12))
-    toggle(state, 2, T2000, at(12))
+    drop(state, T2000, [2])
     assert decide(state, at(12)) == [Refill(T2000, [6])]
     assert state.roster == [1, 3, 4, 5, 6]
 
@@ -122,16 +100,16 @@ def test_drop_emits_short_then_backup_refills(state):
 def test_drop_without_backup_short_then_refill(state):
     fill(state, T2000, [1, 2, 3, 4, 5])
     decide(state, at(12))
-    toggle(state, 2, T2000, at(12))
+    drop(state, T2000, [2])
     assert decide(state, at(12)) == [Short(T2000, 1, [2])]
-    toggle(state, 7, T2000, at(12))
+    fill(state, T2000, [7])
     assert decide(state, at(12)) == [Refill(T2000, [7])]
 
 
 def test_short_is_not_repeated_without_changes(state):
     fill(state, T2000, [1, 2, 3, 4, 5])
     decide(state, at(12))
-    toggle(state, 2, T2000, at(12))
+    drop(state, T2000, [2])
     decide(state, at(12))
     assert decide(state, at(12)) == []
 
@@ -139,9 +117,9 @@ def test_short_is_not_repeated_without_changes(state):
 def test_dropper_rejoining_is_a_refill(state):
     fill(state, T2000, [1, 2, 3, 4, 5])
     decide(state, at(12))
-    toggle(state, 2, T2000, at(12))
+    drop(state, T2000, [2])
     decide(state, at(12))
-    toggle(state, 2, T2000, at(12))
+    fill(state, T2000, [2])
     assert decide(state, at(12)) == [Refill(T2000, [2])]
 
 
@@ -272,7 +250,7 @@ def test_unsent_move_up_is_pending(state):
 def test_refill_marks_pending_and_is_resent(state):
     announced_state(state, [1, 2, 3, 4, 5, 6])
     state.announce_message_id, state.announce_slot = 99, T2000
-    toggle(state, 2, T2000, at(12))
+    drop(state, T2000, [2])
     assert decide(state, at(12)) == [Refill(T2000, [6])]
     assert state.pending_refill == [6]
     assert pending_sends(state, at(12)) == [Refill(T2000, [6])]
@@ -301,10 +279,10 @@ def test_no_retry_long_after_game_start(state):
 
 def test_unsent_announcement_waits_while_roster_is_short(state):
     announced_state(state)
-    toggle(state, 2, T2000, at(12))
+    drop(state, T2000, [2])
     assert decide(state, at(12)) == [Short(T2000, 1, [2])]
     assert pending_sends(state, at(12)) == []
-    toggle(state, 7, T2000, at(12))
+    fill(state, T2000, [7])
     assert decide(state, at(12)) == [Refill(T2000, [7])]
     assert pending_sends(state, at(12)) == [Announce(T2000, [1, 3, 4, 5, 7])]
 
@@ -314,12 +292,12 @@ def test_refilled_roster_never_emits_restored(state):
     assert not hasattr(logic, "Restored")
     fill(state, T2000, [1, 2, 3, 4, 5])
     decide(state, at(12))
-    toggle(state, 2, T2000, at(12))
-    toggle(state, 3, T2000, at(12))
+    drop(state, T2000, [2])
+    drop(state, T2000, [3])
     assert decide(state, at(12)) == [Short(T2000, 2, [2, 3])]
-    toggle(state, 2, T2000, at(12))
+    fill(state, T2000, [2])
     assert decide(state, at(12)) == [Refill(T2000, [2]), Short(T2000, 1, [])]
-    toggle(state, 3, T2000, at(12))
+    fill(state, T2000, [3])
     assert decide(state, at(12)) == [Refill(T2000, [3])]
 
 

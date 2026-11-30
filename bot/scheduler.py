@@ -5,7 +5,7 @@ import discord
 from discord.ext import tasks
 
 from bot.clock import day_for, new_day_state, post_due
-from bot.logic import decide, is_open
+from bot.logic import decide, is_grid, is_open, upgrade_day
 
 log = logging.getLogger("bot")
 
@@ -51,6 +51,13 @@ async def run_tick(bot) -> None:
 
         if state is None or state.board_message_id is None:
             return
+
+        if not is_grid(state.slots):
+            upgrade_day(state, settings.slots)
+            bot.store.save_day(state)
+            await bot.edit_board(state, now)
+            bot.open_slots_seen = _open_set(state, now)
+            log.info("Upgraded today's board to free-from")
 
         open_now = _open_set(state, now)
         if open_now != bot.open_slots_seen:

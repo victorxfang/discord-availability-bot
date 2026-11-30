@@ -1,6 +1,6 @@
 # Availability bot
 
-A Discord bot that posts a daily availability board with buttons. Design: `docs/design.md`.
+A Discord bot that posts a daily availability board with a dropdown and a button. Design: `docs/design.md`.
 
 ## 1. Create the Discord application
 
@@ -57,7 +57,11 @@ The project lives in `/opt/bots/availability` on the server.
 In the channel where the board should appear:
 
 - `/avail channel` sets the board channel.
+- `/avail window 18:00 01:00` sets the first and last start of the dropdown (every 30 minutes, at most 25 starts). Saved settings apply from the next daily post.
+- `/avail post-time`, `/avail size` set the daily post time and the players needed.
 - `/avail post-now` posts the board immediately.
+
+Players use the board: the **I'm free from…** dropdown picks the time they are free from (they are in for every later start; pick again to change), and **Can't today** marks them out. Starts that have begun never change.
 
 ## Development
 

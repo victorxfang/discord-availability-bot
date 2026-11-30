@@ -2,7 +2,7 @@
 from datetime import date, time
 
 from bot.logic import (
-    Announce, DayState, MoveUp, Refill, Short, is_open, ordered_slots, slot_dt,
+    Announce, DayState, MoveUp, Refill, Short, free_from, is_open, ordered_slots, slot_dt,
 )
 
 GREEN = 0x2ECC71
@@ -26,30 +26,44 @@ def _mentions(users: list[int], sep: str) -> str:
     return sep.join(f"<@{u}>" for u in users)
 
 
-def _marker(state: DayState, slot: time, now, count: int) -> str:
-    """Line prefix, first match wins: announced ⭐, started 🔒, full ✅, else none."""
-    if state.announced == slot:
-        return "⭐ "
-    if not is_open(state, slot, now):
-        return "🔒 "
-    if count >= state.size:
-        return "✅ "
-    return ""
-
-
-def board_embed_data(state: DayState, now) -> dict:
-    lines = [_date_header(state.day)]
-    for slot in ordered_slots(state):
-        users = state.signups.get(slot, [])
-        filled = min(len(users), state.size)
-        bar = "▰" * filled + "▱" * (state.size - filled)
-        line = f"{_marker(state, slot, now, len(users))}{_ts(state, slot)}  {bar}  {len(users)}/{state.size}"
-        if users:
-            line += "  " + _mentions(users[:state.size], ", ")
+def _summary(state: DayState, now) -> str:
+    if state.announced is not None:
+        users = state.signups.get(state.announced, [])
+        line = f"⭐ Game on at {_ts(state, state.announced)} — {_mentions(users[:state.size], ', ')}"
         backups = users[state.size:]
         if backups:
             line += f" · {'Backups' if len(backups) > 1 else 'Backup'}: {_mentions(backups, ', ')}"
-        lines.append(line)
+        return line
+    if not any(state.signups.get(s) for s in state.slots):
+        return "Nobody's picked a time yet."
+    best, best_n = None, 0
+    for slot in ordered_slots(state):
+        n = len(state.signups.get(slot, []))
+        if is_open(state, slot, now) and n > best_n:
+            best, best_n = slot, n
+    if best is None:
+        return "No one is free for the times left."
+    return (
+        f"Earliest with {state.size}: not yet — {best_n} free from {_ts(state, best)}, "
+        f"need {state.size - best_n} more"
+    )
+
+
+def _free_from_lines(state: DayState) -> list[str]:
+    lines = []
+    for slot in ordered_slots(state):
+        users = [u for u in state.signups.get(slot, []) if free_from(state, u) == slot]
+        if users:
+            lines.append(f"{_ts(state, slot)}  {_mentions(users, ', ')}")
+    return lines
+
+
+def board_embed_data(state: DayState, now) -> dict:
+    lines = [_date_header(state.day), _summary(state, now)]
+    groups = _free_from_lines(state)
+    if groups:
+        lines.append("Free from")
+        lines.extend(groups)
     if state.out:
         lines.append(f"Can't today: {_mentions(state.out, ', ')}")
     return {
@@ -59,19 +73,13 @@ def board_embed_data(state: DayState, now) -> dict:
     }
 
 
-def button_specs(state: DayState, now) -> list[tuple[str, str, str, bool]]:
-    specs = []
-    for slot in ordered_slots(state):
-        full = len(state.signups.get(slot, [])) >= state.size
-        specs.append((
-            f"avail:slot:{slot.strftime('%H%M')}",
-            _label(slot),
-            "green" if full else "grey",
-            not is_open(state, slot, now),
-        ))
-    specs.append(("avail:any", "Any time", "blurple", False))
-    specs.append(("avail:out", "Can't today", "red", False))
-    return specs
+def select_specs(state: DayState, now) -> list[tuple[str, str]]:
+    """(value "HHMM", label) for each start that hasn't begun, in bot-day order."""
+    return [
+        (slot.strftime("%H%M"), _label(slot))
+        for slot in ordered_slots(state)
+        if is_open(state, slot, now)
+    ]
 
 
 def action_text(state: DayState, action: Announce | MoveUp | Refill) -> str:
