@@ -106,6 +106,73 @@ def set_any(state: DayState, user: int, now: datetime) -> str:
     return "You're in for any time · tap again to drop."
 
 
+def set_from(state: DayState, user: int, start: time, now: datetime) -> str:
+    """Free from `start`: in every open start at or after it, out of open earlier ones."""
+    open_starts = [s for s in ordered_slots(state) if is_open(state, s, now)]
+    if not open_starts:
+        return "No times left today."
+    if start not in state.slots:
+        return "That time isn't on today's board."
+    stale = ""
+    if not is_open(state, start, now):
+        stale = f" ({_label(state, start)} had already started.)"
+        start = open_starts[0]
+    cutoff = slot_dt(state, start)
+    for s in open_starts:
+        users = _users(state, s)
+        if slot_dt(state, s) >= cutoff:
+            if user not in users:
+                users.append(user)
+        elif user in users:
+            users.remove(user)
+    if user in state.out:
+        state.out.remove(user)
+    return f"Got it — you're free from {_label(state, start)}. Pick again to change.{stale}"
+
+
+def free_from(state: DayState, user: int) -> time | None:
+    """Earliest start (bot-day order) the user holds, open or not."""
+    for s in ordered_slots(state):
+        if user in state.signups.get(s, []):
+            return s
+    return None
+
+
+def is_grid(slots: list[time]) -> bool:
+    """True when, in bot-day order, every gap between neighbours is exactly 30 minutes."""
+    def minutes(t: time) -> int:
+        return (24 * 60 if t < NEXT_DAY_BEFORE else 0) + t.hour * 60 + t.minute
+    ms = sorted(minutes(t) for t in slots)
+    return all(b - a == 30 for a, b in zip(ms, ms[1:]))
+
+
+def upgrade_day(state: DayState, grid: list[time]) -> None:
+    """Convert an old fixed-times day in place: each user is free from their earliest old start."""
+    old_slots = ordered_slots(state)
+    first_seen: dict[int, int] = {}
+    earliest: dict[int, time] = {}
+    for s in old_slots:
+        for u in state.signups.get(s, []):
+            first_seen.setdefault(u, len(first_seen))
+            earliest.setdefault(u, s)
+    new_slots = list(grid)
+    if state.announced is not None and state.announced not in new_slots:
+        new_slots.append(state.announced)
+    state.slots = new_slots
+    new_slots = ordered_slots(state)
+    state.slots = new_slots
+    old_signups = state.signups
+    state.signups = {}
+    for s in new_slots:
+        cutoff = slot_dt(state, s)
+        same = [u for u in old_signups.get(s, []) if slot_dt(state, earliest[u]) <= cutoff]
+        rest = sorted(
+            (u for u in earliest if slot_dt(state, earliest[u]) <= cutoff and u not in same),
+            key=lambda u: (slot_dt(state, earliest[u]), first_seen[u]),
+        )
+        state.signups[s] = same + rest
+
+
 def set_out(state: DayState, user: int, now: datetime) -> str:
     """Mark the user out and drop them from slots that haven't started (started games keep them)."""
     if user in state.out:

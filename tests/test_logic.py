@@ -5,7 +5,8 @@ import pytest
 
 from bot.logic import (
     Announce, DayState, MoveUp, Refill, Short,
-    decide, is_open, pending_sends, set_any, set_out, slot_dt, toggle,
+    decide, free_from, is_grid, is_open, pending_sends, set_any, set_from, set_out, slot_dt, toggle,
+    ordered_slots, upgrade_day,
 )
 
 TZ = ZoneInfo("America/Toronto")
@@ -21,6 +22,19 @@ def state():
     return DayState(
         day=date(2026, 11, 30),
         slots=[T1930, T2000, T2100],
+        size=5,
+        tz=TZ,
+    )
+
+
+GRID = [time(h, m) for h in range(18, 24) for m in (0, 30)] + [time(0, 0), time(0, 30), time(1, 0)]
+
+
+@pytest.fixture
+def grid_state():
+    return DayState(
+        day=date(2026, 11, 30),
+        slots=[time(19, 0), time(19, 30), time(20, 0), time(20, 30), time(21, 0)],
         size=5,
         tz=TZ,
     )
@@ -307,3 +321,74 @@ def test_refilled_roster_never_emits_restored(state):
     assert decide(state, at(12)) == [Refill(T2000, [2]), Short(T2000, 1, [])]
     toggle(state, 3, T2000, at(12))
     assert decide(state, at(12)) == [Refill(T2000, [3])]
+
+
+def test_set_from_adds_all_later_starts(grid_state):
+    reply = set_from(grid_state, 1, time(20, 0), at(12))
+    assert [s for s in grid_state.slots if 1 in grid_state.signups.get(s, [])] == [time(20,0), time(20,30), time(21,0)]
+    assert reply.startswith("Got it — you're free from")
+
+def test_set_from_later_removes_earlier(grid_state):
+    set_from(grid_state, 1, time(19, 0), at(12))
+    set_from(grid_state, 1, time(20, 30), at(12))
+    assert free_from(grid_state, 1) == time(20, 30)
+
+def test_set_from_keeps_position(grid_state):
+    set_from(grid_state, 1, time(20, 0), at(12)); set_from(grid_state, 2, time(20, 0), at(12))
+    set_from(grid_state, 1, time(19, 30), at(12))
+    assert grid_state.signups[time(20, 0)] == [1, 2]
+
+def test_set_from_stale_pick(grid_state):
+    reply = set_from(grid_state, 1, time(19, 0), at(19, 10))
+    assert free_from(grid_state, 1) == time(19, 30)
+    assert "had already started" in reply
+
+def test_set_from_leaves_begun_starts(grid_state):
+    set_from(grid_state, 1, time(19, 0), at(12))
+    set_from(grid_state, 1, time(20, 30), at(19, 45))
+    assert 1 in grid_state.signups[time(19, 0)] and 1 in grid_state.signups[time(19, 30)]
+    assert 1 not in grid_state.signups[time(20, 0)]
+
+def test_set_from_nothing_open(grid_state):
+    assert set_from(grid_state, 1, time(21, 0), at(21, 5)) == "No times left today."
+
+def test_set_from_not_on_board(grid_state):
+    assert set_from(grid_state, 1, time(22, 0), at(12)) == "That time isn't on today's board."
+
+def test_set_from_clears_out(grid_state):
+    set_out(grid_state, 1, at(12)); set_from(grid_state, 1, time(20, 0), at(12))
+    assert 1 not in grid_state.out
+
+def test_earliest_with_five_announces(grid_state):
+    for u, t in zip(range(1, 6), [time(19,0), time(19,30), time(20,0), time(20,0), time(20,30)]):
+        set_from(grid_state, u, t, at(12))
+    assert decide(grid_state, at(12)) == [Announce(time(20, 30), [1, 2, 3, 4, 5])]
+
+def test_moving_later_is_a_drop(grid_state):
+    for u in range(1, 6): set_from(grid_state, u, time(20, 0), at(12))
+    decide(grid_state, at(12))
+    set_from(grid_state, 3, time(20, 30), at(12))
+    assert decide(grid_state, at(12)) == [Short(time(20, 0), 1, [3])]
+
+def test_is_grid():
+    assert is_grid([time(18, 0), time(18, 30), time(19, 0)])
+    assert is_grid([time(23, 30), time(0, 0), time(0, 30)])
+    assert not is_grid([time(19, 30), time(20, 0), time(21, 0)])
+    assert is_grid([]) and is_grid([time(20, 0)])
+
+def test_upgrade_day_free_from_earliest(state):  # old fixture: 19:30, 20:00, 21:00
+    fill(state, T2000, [1]); fill(state, T2100, [1, 2])
+    upgrade_day(state, GRID)
+    assert free_from(state, 1) == T2000 and free_from(state, 2) == T2100
+    assert 1 in state.signups[T2030]
+
+def test_upgrade_day_keeps_roster_no_actions(state):
+    fill(state, T2000, [1, 2, 3, 4, 5, 6]); decide(state, at(12))
+    upgrade_day(state, GRID)
+    assert state.signups[T2000][:5] == [1, 2, 3, 4, 5]
+    assert decide(state, at(12)) == []
+
+def test_upgrade_day_adds_announced_off_grid(state):
+    state.announced = time(20, 15)
+    upgrade_day(state, GRID)
+    assert time(20, 15) in state.slots and ordered_slots(state).index(time(20, 15)) == ordered_slots(state).index(time(20, 0)) + 1
