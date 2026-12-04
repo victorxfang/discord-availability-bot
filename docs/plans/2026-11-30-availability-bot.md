@@ -194,7 +194,7 @@
 
 **`README.md`:** create the Discord application, invite it with the permissions from the spec, then `/avail channel` and `/avail post-now`.
 
-- [ ] **Step 1:** Copy the project to `/opt/bots/availability` on <server-ip> and run `docker compose build`. Expected: the build succeeds.
+- [ ] **Step 1:** Copy the project to `<deployment-directory>` on <server-ip> and run `docker compose build`. Expected: the build succeeds.
 - [ ] **Step 2:** Run `docker compose run --rm bot pytest -q`. Expected: all pass.
 - [ ] **Step 3:** After the user puts the token in `.env`, run `docker compose up -d` and then `docker compose logs`. Expected: "Logged in as" and synced commands.
 - [ ] **Step 4:** Live check with the user:

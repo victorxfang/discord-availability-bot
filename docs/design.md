@@ -60,7 +60,7 @@ Can't today: Ben
 - `/avail post-now` — post today's message immediately, e.g. for the first run or testing.
 
 ## Constraints
-- Runs in the Proxmox `services` container (<server-ip>) under Docker. It restarts automatically.
+- Runs in a deployment host under Docker. It restarts automatically.
 - Timezone: America/Toronto (ET).
 - The bot token is created by the user in the Discord Developer Portal. It is stored only in a `.env` file on the server and never in code or chat.
 - Bot permissions needed: Send Messages, Embed Links, Read Message History, Manage Messages (to remove its own old post), Use Application Commands. No privileged intents.

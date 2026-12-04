@@ -98,7 +98,7 @@ move-up, refill and "dropped — need N more" edits.
   private error. Applies from the next daily post; today's board is unchanged.
 
 ## Constraints
-- Same stack and hosting: Python, discord.py 2.7, SQLite, Docker in the `services` container; the dropdown must be a
+- Same stack and hosting: Python, discord.py 2.7, SQLite, Docker in the deployment host; the dropdown must be a
   persistent component (works after restart), like the current buttons.
 - Timezone America/Toronto; day still resets at 04:00 ET and posts at 12:00 ET.
 
