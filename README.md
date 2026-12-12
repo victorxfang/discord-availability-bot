@@ -1,5 +1,11 @@
 ﻿# Discord availability bot
 
+[![CI](https://github.com/victorxfang/discord-availability-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/victorxfang/discord-availability-bot/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+![discord.py 2.x](https://img.shields.io/badge/discord.py-2.x-5865F2)
+![Docker](https://img.shields.io/badge/docker-ready-2496ED)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
+
 A daily board turns each player's earliest available time into a roster for a single Discord server. Players can change their choice through a dropdown or mark themselves out. The bot keeps started slots fixed so a later response cannot rewrite an earlier roster.
 
 ## Design
@@ -12,7 +18,7 @@ From the repository root on Windows, with Python 3.12 installed:
 
 ```powershell
 python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt
+.venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python -m pytest -q
 ```
 

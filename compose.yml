@@ -5,8 +5,8 @@ services:
     init: true
     env_file: .env
     environment:
-      - TZ=America/Toronto
-      - BOT_TZ=America/Toronto
+      - TZ=${BOT_TZ:-America/Toronto}
+      - BOT_TZ=${BOT_TZ:-America/Toronto}
       - DB_PATH=/app/data/avail.db
     volumes:
       - ./data:/app/data

@@ -10,9 +10,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY pyproject.toml ./
 COPY bot ./bot
-COPY tests ./tests
 
 RUN mkdir -p /app/data && chown -R 10001:10001 /app
 USER 10001
